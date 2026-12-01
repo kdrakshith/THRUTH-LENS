@@ -1,3 +1,12 @@
+---
+title: TruthLens
+emoji: 🔍
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+---
+
 # TruthLens: Integrated Web-Based Image Authentication & Digital Forensic Analysis System
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://python.org)
@@ -111,6 +120,23 @@ Run the full automated test suite verifying watermarking, computer vision forens
 ```bash
 python -m unittest discover tests
 ```
+
+---
+
+## Live Cloud Deployment (Public URL)
+
+### Option A: Hugging Face Spaces (Recommended Free Host — 16 GB RAM)
+1. Create a new Space on [huggingface.co/spaces](https://huggingface.co/spaces) and choose **Docker** as the Space SDK (Blank template).
+2. Add your Hugging Face Space as a remote or upload the repo files (excluding `.env`, `truthlens.db`, `third_party/`, and `static/uploads/*`):
+   - Hugging Face Spaces automatically builds the included `Dockerfile` on port `7860` using `gunicorn`.
+3. Your app will be live at `https://<your-username>-<space-name>.hf.space`.
+
+### Option B: Render / Railway (Docker Web Service)
+1. Connect your GitHub repository (`kdrakshith/THRUTH-LENS`) as a **Docker** (or Python `Procfile`) Web Service.
+2. Set environment variables (`SECRET_KEY`, `SECRET_SALT`, `DB_TYPE=sqlite` or MySQL credentials).
+3. Deploy to get a public `https://...` URL.
+
+---
 
 ## Project Structure
 

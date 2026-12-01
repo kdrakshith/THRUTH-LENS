@@ -815,5 +815,6 @@ def download_watermarked_image(image_id):
 
 if __name__ == '__main__':
     port = int(os.getenv('PORT', 5000))
+    is_dev = os.getenv('FLASK_ENV', 'development').lower() == 'development'
     print(f"\n[TruthLens] Starting server on http://127.0.0.1:{port}")
-    app.run(host='0.0.0.0', port=port, debug=True, use_reloader=False)
+    app.run(host='0.0.0.0', port=port, debug=is_dev, use_reloader=False)
