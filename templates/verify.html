@@ -1,0 +1,494 @@
+{% extends "base.html" %}
+
+{% block title %}TruthLens - Image Verification & Forensic Analysis{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto space-y-6">
+
+  <!-- Header -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800">
+    <div class="flex items-center space-x-3 mb-2">
+      <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: var(--nav-active-bg); border: 1px solid var(--nav-active-border); color: var(--accent-primary);">
+        <i class="fa-solid fa-magnifying-glass-chart text-xl"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold text-white">Image Verification &amp; Forensic Authentication</h1>
+        <p class="text-xs text-slate-400">Modules 3 &amp; 4: Automated multi-modal verification for registered and unregistered evidence</p>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3 text-xs">
+      <div class="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 flex items-start space-x-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 mt-1 shrink-0"></span>
+        <span class="text-slate-300"><b>Scenario A (Registered):</b> Compares against a selected or watermark-identified database record and computes an SSIM difference map.</span>
+      </div>
+      <div class="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 flex items-start space-x-2">
+        <span class="w-2 h-2 rounded-full bg-amber-400 mt-1 shrink-0"></span>
+        <span class="text-slate-300"><b>Scenario B (Unregistered):</b> Independent forensic analysis (ELA, Noise, Copy-Move, AI). Unregistered images are <b>never</b> flagged as fake simply because they are unregistered.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Verification Upload Box -->
+  <div id="verify-upload-card" class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+    
+    <!-- Target Asset Matching Selector -->
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-xl border bg-slate-900/60" style="border-color: var(--border-subtle);">
+      <div class="flex items-center space-x-2 text-xs">
+        <i class="fa-solid fa-bullseye" style="color: var(--accent-primary);"></i>
+        <span class="text-slate-200 font-semibold">Vault Matching Mode:</span>
+        <span class="text-slate-400 text-[11px]">(Automatic or Pinpoint Target Asset)</span>
+      </div>
+      <div class="w-full sm:w-auto flex items-center space-x-2">
+        <select id="target-asset-select" class="w-full sm:w-96 px-3 py-1.5 rounded-lg text-xs bg-slate-900 border text-slate-200 focus:outline-none transition" style="border-color: var(--border-subtle);">
+          <option value="AUTO">Auto-Detect from embedded watermark</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="verify-dropzone" class="dropzone-box rounded-xl p-8 text-center cursor-pointer relative group">
+      <input type="file" id="verify-file-input" class="hidden" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff">
+      
+      <div id="verify-prompt" class="space-y-3">
+        <div class="w-16 h-16 mx-auto rounded-full flex items-center justify-center group-hover:scale-110 transition-transform" style="background: var(--nav-active-bg); border: 1px solid var(--nav-active-border); color: var(--accent-primary);">
+          <i class="fa-solid fa-file-magnifying-glass text-2xl"></i>
+        </div>
+        <div>
+          <p class="text-sm font-semibold text-slate-200">Upload evidence image for authentication, or <span class="underline font-semibold" style="color: var(--accent-primary);">browse</span></p>
+          <p class="text-xs text-slate-500 mt-1">Accepts any test, query, modified, or original image (PNG, JPG, WEBP, etc.)</p>
+        </div>
+      </div>
+
+      <!-- Preview -->
+      <div id="verify-preview-container" class="hidden space-y-4">
+        <div class="relative max-h-72 mx-auto inline-block rounded-lg overflow-hidden border border-slate-700 shadow-xl group">
+          <!-- Cyber Scanning Laser Beam & HUD Grid Overlay -->
+          <div id="verify-scan-beam" class="cyber-scan-beam hidden"></div>
+          <div id="verify-grid-overlay" class="cyber-grid-overlay absolute inset-0 hidden"></div>
+
+          <img id="verify-image-preview" src="" alt="Query Preview" class="max-h-72 object-contain bg-slate-900/80 forensic-inspectable">
+          <button type="button" id="verify-remove-btn" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-slate-900/90 text-rose-400 hover:text-white hover:bg-rose-600 transition flex items-center justify-center z-40">
+            <i class="fa-solid fa-xmark text-sm"></i>
+          </button>
+        </div>
+        <div class="flex items-center justify-center gap-4 text-xs text-slate-400 font-mono">
+          <span id="verify-file-name" class="font-semibold text-slate-200"></span>
+          <span>&bull;</span>
+          <span id="verify-file-size"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Bar -->
+    <div class="flex items-center justify-between pt-2">
+      <div class="text-xs text-slate-500 flex items-center space-x-1.5">
+        <i class="fa-solid fa-microscope" style="color: var(--accent-primary);"></i>
+        <span>Executes ELA, sensor noise variance, ORB keypoint cloning &amp; PyTorch watermark extraction.</span>
+      </div>
+      <button type="button" id="start-verify-btn" disabled class="btn-forensic-primary px-6 py-2.5 rounded-xl text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center space-x-2">
+        <i class="fa-solid fa-play"></i>
+        <span>Execute Forensic Analysis</span>
+      </button>
+    </div>
+
+    <!-- Multi-stage Inspection Progress Animation -->
+    <div id="verify-progress-box" class="hidden pt-4 border-t border-slate-800 space-y-4">
+      <div class="flex items-center justify-between text-xs">
+        <span id="verify-current-step" class="font-medium flex items-center space-x-2" style="color: var(--accent-light);">
+          <i class="fa-solid fa-circle-notch fa-spin"></i>
+          <span>Checking target selection and embedded watermark...</span>
+        </span>
+        <span id="verify-progress-pct" class="font-mono text-slate-400">20%</span>
+      </div>
+      
+      <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+        <div id="verify-bar" class="h-2 rounded-full transition-all duration-300 w-[20%]" style="background: var(--brand-gradient);"></div>
+      </div>
+
+      <!-- Live Step Checklist -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-400 pt-2 font-mono">
+        <div id="step-1" class="flex items-center space-x-1.5 text-slate-500"><i class="fa-regular fa-circle text-[10px]"></i><span>Target Selection</span></div>
+        <div id="step-2" class="flex items-center space-x-1.5 text-slate-500"><i class="fa-regular fa-circle text-[10px]"></i><span>SHA-256 &amp; DB Search</span></div>
+        <div id="step-3" class="flex items-center space-x-1.5 text-slate-500"><i class="fa-regular fa-circle text-[10px]"></i><span>DL Watermark</span></div>
+        <div id="step-4" class="flex items-center space-x-1.5 text-slate-500"><i class="fa-regular fa-circle text-[10px]"></i><span>Forensics &amp; ELA</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Results Container (Hidden initially) -->
+  <div id="verification-results" class="hidden space-y-6">
+    
+    <!-- Scenario & Verdict Banner -->
+    <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+      
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <!-- Scenario Tag -->
+        <div id="scenario-banner" class="flex items-center space-x-2 text-xs font-semibold px-3 py-1.5 rounded-lg">
+          <i class="fa-solid fa-tag"></i>
+          <span id="scenario-text">Evaluating Scenario...</span>
+        </div>
+
+        <!-- Action Links -->
+        <div class="flex items-center space-x-3">
+          <a id="download-pdf-btn" href="#" class="btn-forensic-primary px-4 py-2 rounded-xl text-white text-xs font-semibold transition flex items-center space-x-2">
+            <i class="fa-solid fa-file-pdf"></i>
+            <span>Download Official PDF Report</span>
+          </a>
+          <a id="open-web-report-btn" href="#" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-arrow-up-right-from-square"></i>
+            <span>Full Dossier</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Verdict Box -->
+      <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 p-4 rounded-xl bg-slate-900/80 border border-slate-800">
+        <div class="space-y-1">
+          <div class="flex items-center space-x-3">
+            <span class="text-xs uppercase tracking-wider text-slate-400">Forensic Assessment:</span>
+            <span id="verdict-badge" class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider font-mono">
+              VERDICT
+            </span>
+            <span class="text-xs text-slate-400 font-mono">Confidence: <b id="verdict-confidence" class="text-white">High</b></span>
+          </div>
+          <p id="verdict-summary" class="text-sm text-slate-200 leading-relaxed font-medium">
+            Forensic analysis summary loading...
+          </p>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-[10px] text-slate-400 font-mono">Case Reference</div>
+          <div id="res-analysis-id" class="text-sm font-mono font-bold" style="color: var(--accent-light);">AN-XXXX</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Evidence Integrity & Matching Card -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+      
+      <!-- Box 1: Cryptographic SHA-256 Hash -->
+      <div class="glass-panel p-4 rounded-xl border border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between text-slate-400 font-medium">
+          <span>SHA-256 Cryptographic Hash</span>
+          <i class="fa-solid fa-fingerprint text-cyan-400"></i>
+        </div>
+        <div class="flex items-center space-x-2" id="res-sha256-status">
+          <span class="w-3 h-3 rounded-full bg-slate-500"></span>
+          <span class="font-semibold text-slate-200">Evaluating...</span>
+        </div>
+        <div>
+          <span class="text-[10px] text-slate-400 block mb-0.5">Uploaded Image SHA-256:</span>
+          <div class="p-2 rounded bg-slate-950/80 font-mono text-[10px] text-cyan-300 break-all border border-slate-800/80 select-all" id="res-query-sha256">
+            --
+          </div>
+        </div>
+        <div id="res-sha256-detail" class="text-[11px] text-slate-400">
+          Searching database for matching cryptographic master...
+        </div>
+      </div>
+
+      <!-- Box 2: Perceptual Hash (pHash) -->
+      <div class="glass-panel p-4 rounded-xl border border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between text-slate-400 font-medium">
+          <span>Perceptual Hash (pHash)</span>
+          <i class="fa-solid fa-wave-square text-indigo-400"></i>
+        </div>
+        <div class="flex items-center space-x-2" id="res-phash-status">
+          <span class="w-3 h-3 rounded-full bg-slate-500"></span>
+          <span class="font-semibold text-slate-200">Comparing...</span>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400">
+          <span>Visual Similarity:</span>
+          <span id="res-phash-val" class="font-mono font-bold text-cyan-300">--%</span>
+        </div>
+        <div id="res-phash-detail" class="text-[11px] text-slate-400">
+          Multi-tier DCT &amp; gradient difference consensus
+        </div>
+      </div>
+
+      <!-- Box 3: DL Watermark Recovery -->
+      <div class="glass-panel p-4 rounded-xl border border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between text-slate-400 font-medium">
+          <span>DL Watermark Extractor</span>
+          <i class="fa-solid fa-brain" style="color: var(--accent-primary);"></i>
+        </div>
+        <div class="flex items-center space-x-2" id="res-wm-status">
+          <span class="w-3 h-3 rounded-full bg-slate-500"></span>
+          <span class="font-semibold text-slate-200">Extracting...</span>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400">
+          <span>Bit Match Confidence:</span>
+          <span id="res-wm-conf" class="font-mono font-bold" style="color: var(--accent-light);">--%</span>
+        </div>
+        <div class="text-[11px] text-slate-400">
+          PyTorch CNN Residual Decoder
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Cryptographic Hash Comparison Banner (Shown when Registered Match Found) -->
+    <div id="hash-comparison-card" class="hidden glass-panel p-5 rounded-2xl border space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center space-x-2.5" id="hash-comp-header">
+          <i class="fa-solid fa-shield-halved text-base" id="hash-comp-icon"></i>
+          <span class="text-xs font-bold uppercase tracking-wider font-mono" id="hash-comp-title">SHA-256 Hash Comparison</span>
+        </div>
+        <span class="text-xs font-mono text-slate-400">Registered Asset: <b id="hash-comp-reg-id" class="text-white">--</b></span>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed" id="hash-comp-desc"></p>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[10px] font-mono">
+        <div class="p-3 rounded-xl bg-slate-950/80 border space-y-1" id="hash-comp-query-box">
+          <span class="text-slate-400 block font-semibold">1. Uploaded Query Image SHA-256:</span>
+          <span id="hash-comp-query-sha" class="break-all font-mono font-bold"></span>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-950/80 border space-y-1" id="hash-comp-master-box">
+          <span class="text-slate-400 block font-semibold">2. Registered Master Asset SHA-256 (Database):</span>
+          <span id="hash-comp-master-sha" class="break-all font-mono font-bold"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Side-by-side Comparison Section (Shown if Registered Match Found) -->
+    <div id="comparison-section" class="hidden glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-800 gap-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+            <i class="fa-solid fa-code-compare" style="color: var(--accent-primary);"></i>
+            <span>Registered Original vs Uploaded Query Comparison</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Pixel-by-pixel differential and Structural Similarity (SSIM)</p>
+        </div>
+        <div class="flex items-center space-x-4 text-xs font-mono mt-2 sm:mt-0">
+          <div>SSIM: <b id="res-ssim-val" style="color: var(--accent-light);">0.000</b></div>
+          <div>Altered Pixels: <b id="res-altered-pct" class="text-rose-400">0.0%</b></div>
+          <div class="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+            <button type="button" id="comp-mode-grid" class="px-2.5 py-1 rounded text-[11px] font-sans font-medium text-white transition" style="background: var(--brand-gradient);">3-Column</button>
+            <button type="button" id="comp-mode-slider" class="px-2.5 py-1 rounded text-[11px] font-sans font-medium text-slate-400 hover:text-white transition">Split-Slider</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- View 1: 3-Column Grid -->
+      <div id="comp-grid-view" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Original -->
+        <div class="space-y-1.5 text-center">
+          <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/60 h-64 flex items-center justify-center">
+            <img id="comp-orig-img" src="" alt="Registered Original" class="max-h-64 object-contain forensic-inspectable">
+          </div>
+          <span class="text-xs font-medium text-slate-300">Registered Original (<span id="comp-orig-id" class="text-cyan-400"></span>)</span>
+        </div>
+
+        <!-- Query -->
+        <div class="space-y-1.5 text-center">
+          <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/60 h-64 flex items-center justify-center">
+            <img id="comp-query-img" src="" alt="Query Upload" class="max-h-64 object-contain forensic-inspectable">
+          </div>
+          <span class="text-xs font-medium text-slate-300">Uploaded Query Image</span>
+        </div>
+
+        <!-- Difference Heatmap -->
+        <div class="space-y-1.5 text-center">
+          <div class="rounded-xl overflow-hidden border border-rose-900/60 bg-slate-950/60 h-64 flex items-center justify-center">
+            <img id="comp-diff-img" src="" alt="Difference Heatmap" class="max-h-64 object-contain forensic-inspectable">
+          </div>
+          <span class="text-xs font-medium text-rose-400">Tamper &amp; Pixel Diff Map</span>
+        </div>
+      </div>
+
+      <!-- View 2: Interactive Drag-to-Compare Reveal Slider -->
+      <div id="comp-slider-view" class="hidden space-y-2">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 font-mono px-2">
+          <span class="text-cyan-400 font-semibold"><i class="fa-solid fa-arrow-left mr-1"></i> Registered Original</span>
+          <span class="text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800"><i class="fa-solid fa-arrows-left-right text-xs mr-1 text-cyan-400"></i> Drag handle to reveal alterations</span>
+          <span class="text-indigo-400 font-semibold">Uploaded Query <i class="fa-solid fa-arrow-right ml-1"></i></span>
+        </div>
+        <div id="split-slider-wrapper" class="split-slider-container">
+          <img id="slider-query-img" src="" alt="Query" class="split-slider-img">
+          <div class="split-slider-overlay">
+            <img id="slider-orig-img" src="" alt="Original" class="split-slider-img">
+          </div>
+          <div class="split-slider-handle">
+            <i class="fa-solid fa-arrows-left-right"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Forensic Heatmap Lab -->
+    <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-800 gap-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+            <i class="fa-solid fa-microscope" style="color: var(--accent-primary);"></i>
+            <span>Interactive Forensic Examination Heatmaps</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-sans font-medium" style="background: var(--nav-active-bg); color: var(--accent-light); border: 1px solid var(--nav-active-border);"><i class="fa-solid fa-crosshairs text-[9px] mr-1"></i>2.5x Pixel Loupe Enabled</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Toggle layers below or hover cursor over any preview for high-precision micro-pixel zoom</p>
+        </div>
+
+        <!-- Tab Controls -->
+        <div class="flex flex-wrap gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
+          <button type="button" class="forensic-tab-btn px-3 py-1.5 rounded-lg font-medium transition tab-active text-white" data-target="tab-ela">
+            ELA Heatmap
+          </button>
+          <button type="button" class="forensic-tab-btn px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition" data-target="tab-noise">
+            Noise Variance
+          </button>
+          <button type="button" class="forensic-tab-btn px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition" data-target="tab-copymove">
+            Copy-Move
+          </button>
+          <button type="button" class="forensic-tab-btn px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition" data-target="tab-ai">
+            AI Artifacts
+          </button>
+          <button type="button" class="forensic-tab-btn px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition" data-target="tab-exif">
+            EXIF Metadata
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div class="relative min-h-[380px] rounded-xl overflow-hidden bg-slate-950/80 border border-slate-800/80 p-4">
+        
+        <!-- Tab 1: ELA -->
+        <div id="tab-ela" class="forensic-tab-pane space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span class="text-slate-300"><b>Error Level Analysis (ELA):</b> Highlights differences in JPEG compression error rates across image regions.</span>
+            <div class="text-right font-mono flex items-center justify-end space-x-2">
+              <span id="ela-marked-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <i class="fa-solid fa-crosshairs mr-1"></i> <span id="ela-marked-text">0 Regions Marked</span>
+              </span>
+              <div>
+                <span class="text-slate-400">Anomaly Score:</span>
+                <span id="ela-score" class="font-bold text-amber-400 ml-1">0/100</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-center max-h-[460px]">
+            <img id="ela-visual-img" src="" alt="ELA Visualization" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
+          </div>
+          <p id="ela-explanation" class="text-xs text-slate-400 italic text-center"></p>
+        </div>
+
+        <!-- Tab 2: Noise Variance -->
+        <div id="tab-noise" class="forensic-tab-pane hidden space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span class="text-slate-300"><b>Sensor Noise Analysis:</b> Evaluates local high-frequency noise variance. Spliced foreign elements display inconsistent noise.</span>
+            <div class="text-right font-mono flex items-center justify-end space-x-2">
+              <span id="noise-marked-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <i class="fa-solid fa-crosshairs mr-1"></i> <span id="noise-marked-text">0 Regions Marked</span>
+              </span>
+              <div>
+                <span class="text-slate-400">Inconsistency Score:</span>
+                <span id="noise-score" class="font-bold text-cyan-400 ml-1">0/100</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-center max-h-[460px]">
+            <img id="noise-visual-img" src="" alt="Noise Heatmap" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
+          </div>
+          <p id="noise-explanation" class="text-xs text-slate-400 italic text-center"></p>
+        </div>
+
+        <!-- Tab 3: Copy-Move -->
+        <div id="tab-copymove" class="forensic-tab-pane hidden space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span class="text-slate-300"><b>Copy-Move Forgery Detection:</b> Uses ORB feature clustering with spatial vector filtering to detect duplicated patches.</span>
+            <div class="text-right font-mono flex items-center justify-end space-x-2">
+              <span id="copymove-marked-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <i class="fa-solid fa-crosshairs mr-1"></i> <span id="copymove-marked-text">Cloned Patches Outlined</span>
+              </span>
+              <div>
+                <span class="text-slate-400">Cloned Pairs:</span>
+                <span id="copymove-count" class="font-bold text-blue-400 ml-1">0</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-center max-h-[460px]">
+            <img id="copymove-visual-img" src="" alt="Copy-Move Annotations" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
+          </div>
+          <p id="copymove-explanation" class="text-xs text-slate-400 italic text-center"></p>
+        </div>
+
+        <!-- Tab 4: AI & Spectral -->
+        <div id="tab-ai" class="forensic-tab-pane hidden space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span class="text-slate-300"><b>AI Splicing &amp; Spectral Analysis:</b> Evaluates 2D FFT frequency roll-off and neural micro-texture inconsistencies.</span>
+            <div class="text-right font-mono flex items-center justify-end space-x-2">
+              <span id="ai-marked-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <i class="fa-solid fa-crosshairs mr-1"></i> <span id="ai-marked-text">0 Anomalies Marked</span>
+              </span>
+              <div>
+                <span class="text-slate-400">Neural Anomaly:</span>
+                <span id="ai-score" class="font-bold text-emerald-400 ml-1">0/100</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800 text-slate-400">
+            <span><b>Diagnostic Scale:</b></span>
+            <span class="flex items-center space-x-3">
+              <span class="text-emerald-400"><i class="fa-solid fa-circle text-[8px] mr-1"></i>0 &ndash; 50: Normal Baseline (Clean)</span>
+              <span class="text-rose-400"><i class="fa-solid fa-circle text-[8px] mr-1"></i>50 &ndash; 100: Suspicious Anomaly</span>
+            </span>
+          </div>
+          <div class="flex items-center justify-center max-h-[460px]">
+            <img id="ai-visual-img" src="" alt="AI Anomaly Map" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
+          </div>
+          <p id="ai-explanation" class="text-xs text-slate-400 italic text-center"></p>
+        </div>
+
+        <!-- Tab 5: EXIF & Metadata -->
+        <div id="tab-exif" class="forensic-tab-pane hidden space-y-4">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300"><b>Embedded Metadata &amp; Provenance:</b> Inspects camera records and photo editing software signatures.</span>
+            <span id="exif-software-flag" class="px-2 py-0.5 rounded text-[10px] font-semibold"></span>
+          </div>
+
+          <!-- Social Media Transit Notice -->
+          <div id="exif-transit-banner" class="hidden p-3 rounded-xl bg-blue-950/70 border border-blue-800/80 space-y-1">
+            <div class="flex items-center space-x-2 text-xs font-semibold text-blue-300">
+              <i class="fa-solid fa-paper-plane text-blue-400"></i>
+              <span id="exif-transit-title">Messaging / Social Media Transit Detected</span>
+            </div>
+            <p id="exif-transit-desc" class="text-[11px] text-slate-300 leading-relaxed"></p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+              <span class="text-slate-400 text-[11px]">Camera Device:</span>
+              <p id="exif-camera" class="font-semibold text-slate-200">Not Specified</p>
+            </div>
+            <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+              <span class="text-slate-400 text-[11px]">Capture Timestamp:</span>
+              <p id="exif-timestamp" class="font-semibold text-slate-200">Not Available</p>
+            </div>
+            <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+              <span class="text-slate-400 text-[11px]">Software / Editing Tool:</span>
+              <p id="exif-software" class="font-semibold text-slate-200">None</p>
+            </div>
+            <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+              <span class="text-slate-400 text-[11px]">Timestamp Discrepancy:</span>
+              <p id="exif-time-mismatch" class="font-semibold text-slate-200">None</p>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <span class="text-[11px] text-slate-400">Raw EXIF Tags:</span>
+            <pre id="exif-raw-tags" class="p-3 rounded-lg bg-slate-900 text-[10px] font-mono text-slate-300 max-h-48 overflow-y-auto border border-slate-800"></pre>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/image_handoff.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/verify.js') }}?v=2.5.0"></script>
+{% endblock %}

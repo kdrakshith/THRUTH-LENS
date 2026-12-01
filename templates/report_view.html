@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+
+{% block title %}TruthLens - Forensic Dossier {{ record.analysis_id }}{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto space-y-6">
+
+  <!-- Document Header Bar -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <div class="flex items-center space-x-2 text-xs font-mono text-slate-400 mb-1">
+        <span>FORENSIC EXAMINATION DOSSIER</span>
+        <span>&bull;</span>
+        <span class="font-bold" style="color: var(--accent-light);">{{ record.analysis_id }}</span>
+      </div>
+      <h1 class="text-xl font-bold text-white">{{ record.query_filename }}</h1>
+      <p class="text-xs text-slate-400 mt-0.5">Examined: {{ record.created_at }}</p>
+    </div>
+    <div class="flex items-center space-x-3">
+      <a href="{{ url_for('download_pdf_report', analysis_id=record.analysis_id) }}" class="btn-forensic-primary px-4 py-2.5 rounded-xl text-white text-xs font-semibold transition flex items-center space-x-2">
+        <i class="fa-solid fa-file-pdf"></i>
+        <span>Download Official PDF</span>
+      </a>
+      <a href="{{ url_for('reports_page') }}" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition">
+        <i class="fa-solid fa-arrow-left mr-1"></i> Archive
+      </a>
+    </div>
+  </div>
+
+  <!-- Executive Assessment Banner -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+      <div class="flex items-center space-x-3">
+        <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Verdict:</span>
+        {% if 'AUTHENTIC' in record.verdict or 'CLEAN' in record.verdict %}
+          <span class="badge-authentic px-3 py-1 rounded-full text-xs font-bold font-mono">{{ record.verdict.replace('_', ' ') }}</span>
+        {% elif 'TAMPERED' in record.verdict or 'MODIFIED' in record.verdict %}
+          <span class="badge-danger px-3 py-1 rounded-full text-xs font-bold font-mono">{{ record.verdict.replace('_', ' ') }}</span>
+        {% elif 'SUSPICIOUS' in record.verdict %}
+          <span class="badge-warning px-3 py-1 rounded-full text-xs font-bold font-mono">{{ record.verdict.replace('_', ' ') }}</span>
+        {% else %}
+          <span class="badge-info px-3 py-1 rounded-full text-xs font-bold font-mono">{{ record.verdict.replace('_', ' ') }}</span>
+        {% endif %}
+      </div>
+      <div class="text-xs text-slate-400 font-mono">
+        Confidence: <b class="text-white">{{ record.confidence_rating }}</b>
+      </div>
+    </div>
+    <p class="text-sm text-slate-200 leading-relaxed font-medium">
+      {{ record.verdict_summary }}
+    </p>
+  </div>
+
+  <!-- Section 1: Target File Specifications -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+    <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+      <i class="fa-solid fa-fingerprint" style="color: var(--accent-primary);"></i>
+      <span>1. Target Evidence Specifications &amp; Cryptographic Hashes</span>
+    </h3>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+      <div class="p-3 bg-slate-900 rounded-xl border border-slate-800 space-y-2">
+        <span class="text-slate-400 font-semibold uppercase text-[10px]">Cryptographic SHA-256</span>
+        <div class="p-2 rounded bg-slate-950 font-mono text-[10px] text-slate-300 break-all border border-slate-800/60 select-all">
+          {{ record.query_sha256 }}
+        </div>
+        <div class="text-[11px] text-slate-400 flex items-center space-x-1.5">
+          {% if record.sha256_match %}
+            <i class="fa-solid fa-circle-check text-emerald-400"></i>
+            <span class="text-emerald-400 font-semibold">100% Cryptographic Match with Original Database Asset</span>
+          {% else %}
+            <i class="fa-solid fa-circle-xmark text-slate-500"></i>
+            <span>No exact byte-level SHA-256 duplicate (File altered or unique)</span>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if record.registered_image and not record.sha256_match %}
+        {% if 'COMPRESSED' in record.verdict %}
+        <div class="p-3 bg-cyan-950/25 rounded-xl border border-cyan-500/40 space-y-2 md:col-span-2">
+          <div class="flex items-center justify-between">
+            <span class="text-cyan-400 font-bold uppercase text-[10px] flex items-center space-x-1.5">
+              <i class="fa-solid fa-circle-info"></i>
+              <span>Format Re-Encoding / Compression Hash Drift</span>
+            </span>
+            <span class="text-xs font-mono text-cyan-300">Registered Asset: <b>{{ record.registered_image.image_id }}</b></span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px] font-mono">
+            <div class="p-2 rounded bg-slate-950/80 border border-cyan-500/30">
+              <span class="text-slate-400 block mb-1">Submitted Image SHA-256:</span>
+              <span class="text-cyan-300 break-all">{{ record.query_sha256 }}</span>
+            </div>
+            <div class="p-2 rounded bg-slate-950/80 border border-slate-700">
+              <span class="text-slate-400 block mb-1">Vault Master Record SHA-256:</span>
+              <span class="text-slate-300 break-all">{{ record.registered_image.sha256_hash }}</span>
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <div class="p-3 bg-red-950/25 rounded-xl border border-red-500/40 space-y-2 md:col-span-2">
+          <div class="flex items-center justify-between">
+            <span class="text-red-400 font-bold uppercase text-[10px] flex items-center space-x-1.5">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <span>Cryptographic Hash Alteration Detected (Tampered / Modified Record)</span>
+            </span>
+            <span class="text-xs font-mono text-red-300">Registered Asset: <b>{{ record.registered_image.image_id }}</b></span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px] font-mono">
+            <div class="p-2 rounded bg-slate-950/80 border border-red-500/30">
+              <span class="text-slate-400 block mb-1">Query Evidence SHA-256:</span>
+              <span class="text-red-300 break-all">{{ record.query_sha256 }}</span>
+            </div>
+            <div class="p-2 rounded bg-slate-950/80 border border-emerald-500/30">
+              <span class="text-slate-400 block mb-1">Original Registered SHA-256:</span>
+              <span class="text-emerald-300 break-all">{{ record.registered_image.sha256_hash }}</span>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+      {% endif %}
+
+      <div class="p-3 bg-slate-900 rounded-xl border border-slate-800 space-y-2">
+        <span class="text-slate-400 font-semibold uppercase text-[10px]">Perceptual Hash (pHash)</span>
+        <div class="p-2 rounded bg-slate-950 font-mono text-[11px] text-cyan-300 break-all border border-slate-800/60 select-all">
+          {{ record.query_phash }}
+        </div>
+        <div class="text-[11px] text-slate-400 flex items-center space-x-1.5">
+          <i class="fa-solid fa-wave-square text-cyan-400"></i>
+          <span>Database Perceptual Similarity: <b>{{ record.phash_similarity }}%</b></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 2: Deep Learning Watermark Authentication -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+    <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+      <i class="fa-solid fa-brain text-indigo-400"></i>
+      <span>2. Deep Learning Digital Watermarking Verification</span>
+    </h3>
+
+    <div class="p-4 bg-slate-900 rounded-xl border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+      <div>
+        <span class="text-slate-400 text-[11px]">Watermark Status:</span>
+        <div class="mt-1">
+          {% if record.watermark_detected %}
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+              <i class="fa-solid fa-check mr-1"></i> VERIFIED EXTRACTED
+            </span>
+          {% else %}
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
+              NONE DETECTED
+            </span>
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <span class="text-slate-400 text-[11px]">Extraction Confidence:</span>
+        <div class="text-base font-bold text-indigo-300 font-mono mt-0.5">{{ record.watermark_confidence }}%</div>
+      </div>
+      <div>
+        <span class="text-slate-400 text-[11px]">Recovered Payload (64-bit):</span>
+        <div class="font-mono text-[10px] text-slate-300 truncate mt-1" title="{{ record.extracted_payload }}">
+          {{ record.extracted_payload or 'N/A' }}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 3: Forensic Multi-Modal Visualizations -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+    <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+      <i class="fa-solid fa-microscope text-cyan-400"></i>
+      <span>3. Multi-Modal Forensic Analysis &amp; Visual Heatmaps</span>
+    </h3>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+      
+      <!-- ELA -->
+      <div class="p-4 bg-slate-900 rounded-xl border border-slate-800 space-y-2 text-center">
+        <div class="flex items-center justify-between text-left">
+          <span class="font-bold text-slate-200">Error Level Analysis (ELA)</span>
+          <span class="text-amber-400 font-mono font-bold">{{ record.ela_anomaly_score }}/100</span>
+        </div>
+        <div class="h-56 bg-slate-950 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
+          {% if record.findings.ela and record.findings.ela.image_url %}
+            <img src="{{ record.findings.ela.image_url }}" alt="ELA" class="max-h-56 object-contain forensic-inspectable">
+          {% else %}
+            <span class="text-slate-500 italic">No image generated</span>
+          {% endif %}
+        </div>
+        <p class="text-[11px] text-slate-400 text-left">{{ record.findings.ela.explanation if record.findings.ela else '' }}</p>
+      </div>
+
+      <!-- Noise -->
+      <div class="p-4 bg-slate-900 rounded-xl border border-slate-800 space-y-2 text-center">
+        <div class="flex items-center justify-between text-left">
+          <span class="font-bold text-slate-200">Sensor Noise Inconsistency</span>
+          <span class="text-cyan-400 font-mono font-bold">{{ record.noise_inconsistency_score }}/100</span>
+        </div>
+        <div class="h-56 bg-slate-950 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
+          {% if record.findings.noise and record.findings.noise.image_url %}
+            <img src="{{ record.findings.noise.image_url }}" alt="Noise" class="max-h-56 object-contain forensic-inspectable">
+          {% else %}
+            <span class="text-slate-500 italic">No image generated</span>
+          {% endif %}
+        </div>
+        <p class="text-[11px] text-slate-400 text-left">{{ record.findings.noise.explanation if record.findings.noise else '' }}</p>
+      </div>
+
+      <!-- Copy-Move -->
+      <div class="p-4 bg-slate-900 rounded-xl border border-slate-800 space-y-2 text-center">
+        <div class="flex items-center justify-between text-left">
+          <span class="font-bold text-slate-200">Copy-Move Forgery Detection</span>
+          <span class="text-blue-400 font-mono font-bold">Matches: {{ record.copymove_count }}</span>
+        </div>
+        <div class="h-56 bg-slate-950 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
+          {% if record.findings.copymove and record.findings.copymove.image_url %}
+            <img src="{{ record.findings.copymove.image_url }}" alt="Copy-Move" class="max-h-56 object-contain forensic-inspectable">
+          {% else %}
+            <span class="text-slate-500 italic">No image generated</span>
+          {% endif %}
+        </div>
+        <p class="text-[11px] text-slate-400 text-left">{{ record.findings.copymove.explanation if record.findings.copymove else '' }}</p>
+      </div>
+
+      <!-- AI Splicing -->
+      <div class="p-4 bg-slate-900 rounded-xl border border-slate-800 space-y-2 text-center">
+        <div class="flex items-center justify-between text-left">
+          <span class="font-bold text-slate-200">AI Spectral &amp; Texture Analysis</span>
+          {% if record.ai_manipulation_score >= 50 %}
+            <span class="text-rose-400 font-mono font-bold">{{ record.ai_manipulation_score }}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 ml-1 font-sans">Suspicious</span></span>
+          {% else %}
+            <span class="text-emerald-400 font-mono font-bold">{{ record.ai_manipulation_score }}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 ml-1 font-sans">Normal Baseline</span></span>
+          {% endif %}
+        </div>
+        <div class="h-56 bg-slate-950 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
+          {% if record.findings.ai and record.findings.ai.heatmap_url %}
+            <img src="{{ record.findings.ai.heatmap_url }}" alt="AI" class="max-h-56 object-contain forensic-inspectable">
+          {% else %}
+            <span class="text-slate-500 italic">No image generated</span>
+          {% endif %}
+        </div>
+        <p class="text-[11px] text-slate-400 text-left">{{ record.findings.ai.explanation if record.findings.ai else '' }}</p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Section 4: Metadata & Provenance -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-3">
+    <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+      <i class="fa-solid fa-camera text-blue-400"></i>
+      <span>4. Metadata &amp; Provenance Extraction</span>
+    </h3>
+
+    {% set meta = record.findings.metadata if record.findings and record.findings.metadata else {} %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+      <div class="p-3 bg-slate-900 rounded-lg border border-slate-800">
+        <span class="text-slate-400 text-[10px]">Camera Make/Model</span>
+        <p class="font-semibold text-slate-200 mt-0.5">{{ meta.camera_make or 'N/A' }} {{ meta.camera_model or '' }}</p>
+      </div>
+      <div class="p-3 bg-slate-900 rounded-lg border border-slate-800">
+        <span class="text-slate-400 text-[10px]">Capture Timestamp</span>
+        <p class="font-semibold text-slate-200 mt-0.5">{{ meta.date_time or 'N/A' }}</p>
+      </div>
+      <div class="p-3 bg-slate-900 rounded-lg border border-slate-800">
+        <span class="text-slate-400 text-[10px]">Software Signature</span>
+        <p class="font-semibold mt-0.5 {% if meta.editing_software_detected %}text-rose-400{% else %}text-slate-200{% endif %}">
+          {{ meta.software_name or 'None' }}
+        </p>
+      </div>
+      <div class="p-3 bg-slate-900 rounded-lg border border-slate-800">
+        <span class="text-slate-400 text-[10px]">Editing Flag</span>
+        <p class="font-semibold mt-0.5 {% if meta.editing_software_detected %}text-rose-400{% else %}text-emerald-400{% endif %}">
+          {{ 'Software Detected' if meta.editing_software_detected else 'No Editor Flag' }}
+        </p>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

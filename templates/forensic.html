@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block title %}TruthLens - Digital Forensic Analysis Lab{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto space-y-6">
+
+  <!-- Header -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800">
+    <div class="flex items-center space-x-3 mb-2">
+      <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: var(--nav-active-bg); border: 1px solid var(--nav-active-border); color: var(--accent-primary);">
+        <i class="fa-solid fa-microscope text-xl"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold text-white">Digital Forensic Analysis Lab</h1>
+        <p class="text-xs text-slate-400">Module 4: Independent deep-dive examination using scientific forensic techniques</p>
+      </div>
+    </div>
+    <p class="text-xs text-slate-300 mt-2 leading-relaxed">
+      Submit any suspected digital image to execute server-side forensic inspection. 
+      The backend executes <b>Error Level Analysis (ELA)</b> for re-compression inconsistencies, 
+      <b>sensor noise distribution modeling</b>, <b>ORB copy-move clone detection</b>, and 
+      <b>PyTorch 2D frequency spectral artifact analysis</b>.
+    </p>
+  </div>
+
+  <!-- Upload Form -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+    <div id="forensic-dropzone" class="dropzone-box rounded-xl p-8 text-center cursor-pointer relative group">
+      <input type="file" id="forensic-file-input" class="hidden" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff">
+      
+      <div id="forensic-prompt" class="space-y-3">
+        <div class="w-16 h-16 mx-auto rounded-full flex items-center justify-center group-hover:scale-110 transition-transform" style="background: var(--nav-active-bg); border: 1px solid var(--nav-active-border); color: var(--accent-primary);">
+          <i class="fa-solid fa-flask-vial text-2xl"></i>
+        </div>
+        <div>
+          <p class="text-sm font-semibold text-slate-200">Select an image for backend forensic analysis, or <span class="underline font-semibold" style="color: var(--accent-primary);">browse</span></p>
+          <p class="text-xs text-slate-500 mt-1">Accepts PNG, JPG, JPEG, WEBP, BMP (Tested entirely on backend)</p>
+        </div>
+      </div>
+
+      <!-- Preview -->
+      <div id="forensic-preview-container" class="hidden space-y-4">
+        <div class="relative max-h-72 mx-auto inline-block rounded-lg overflow-hidden border border-slate-700 shadow-xl group">
+          <!-- Cyber Holographic Laser Scan Beam & Grid -->
+          <div id="forensic-scan-beam" class="cyber-scan-beam hidden"></div>
+          <div id="forensic-grid-overlay" class="cyber-grid-overlay absolute inset-0 hidden"></div>
+
+          <img id="forensic-image-preview" src="" alt="Forensic Target" class="max-h-72 object-contain bg-slate-900/80 forensic-inspectable">
+          <button type="button" id="forensic-remove-btn" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-slate-900/90 text-rose-400 hover:text-white hover:bg-rose-600 transition flex items-center justify-center z-40">
+            <i class="fa-solid fa-xmark text-sm"></i>
+          </button>
+        </div>
+        <div class="flex items-center justify-center gap-4 text-xs text-slate-400 font-mono">
+          <span id="forensic-file-name" class="font-semibold text-slate-200"></span>
+          <span>&bull;</span>
+          <span id="forensic-file-size"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Bar -->
+    <div class="flex items-center justify-between pt-2">
+      <div class="text-xs text-slate-500 flex items-center space-x-1.5">
+        <i class="fa-solid fa-server" style="color: var(--accent-primary);"></i>
+        <span>All mathematical algorithms executed on Flask server. Outputs are real numerical calculations.</span>
+      </div>
+      <button type="button" id="start-forensic-btn" disabled class="btn-forensic-primary px-6 py-2.5 rounded-xl text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center space-x-2">
+        <i class="fa-solid fa-bolt"></i>
+        <span>Run Deep Forensic Diagnostics</span>
+      </button>
+    </div>
+
+    <!-- Progress Notification -->
+    <div id="forensic-spinner" class="hidden pt-4 border-t border-slate-800 text-center py-6 space-y-3">
+      <i class="fa-solid fa-atom fa-spin text-3xl" style="color: var(--accent-primary);"></i>
+      <p class="text-sm font-medium text-slate-200">Processing multi-stage forensic analysis on backend...</p>
+      <p class="text-xs text-slate-500 font-mono">Running ELA recompression &bull; Calculating noise variance &bull; Sifting keypoint vectors</p>
+    </div>
+  </div>
+
+  <!-- Forensic Results Display -->
+  <div id="forensic-results-container" class="hidden space-y-6">
+    
+    <!-- Assessment Banner -->
+    <div class="glass-panel p-6 rounded-2xl border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center space-x-3 mb-1">
+          <span class="text-xs uppercase tracking-wider text-slate-400">Diagnostic Verdict:</span>
+          <span id="f-verdict-badge" class="px-3 py-1 rounded-full text-xs font-bold uppercase font-mono"></span>
+          <span class="text-xs text-slate-400 font-mono">Confidence: <b id="f-confidence" class="text-white"></b></span>
+        </div>
+        <p id="f-verdict-summary" class="text-sm text-slate-200 mt-1"></p>
+      </div>
+      <div class="flex items-center space-x-3 shrink-0">
+        <a id="f-pdf-link" href="#" class="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold shadow-lg shadow-orange-600/30 transition flex items-center space-x-2">
+          <i class="fa-solid fa-file-pdf"></i>
+          <span>Download PDF Dossier</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- 4 Heatmap Panels Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      
+      <!-- Panel 1: ELA -->
+      <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-white flex items-center space-x-2">
+            <i class="fa-solid fa-fire text-amber-400"></i>
+            <span>Error Level Analysis (ELA)</span>
+          </h3>
+          <div class="flex items-center space-x-2">
+            <span id="f-ela-marked-badge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 text-amber-300">
+              <i class="fa-solid fa-crosshairs mr-1"></i> <b id="f-ela-marked-count">0</b> regions
+            </span>
+            <span id="f-ela-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-amber-400">
+              Score: <b id="f-ela-score">0/100</b>
+            </span>
+          </div>
+        </div>
+        <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
+          <img id="f-ela-img" src="" alt="ELA" class="max-h-64 object-contain forensic-inspectable">
+        </div>
+        <p id="f-ela-desc" class="text-xs text-slate-400"></p>
+      </div>
+
+      <!-- Panel 2: Sensor Noise Variance -->
+      <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-white flex items-center space-x-2">
+            <i class="fa-solid fa-fingerprint text-cyan-400"></i>
+            <span>Sensor Noise Variance Map</span>
+          </h3>
+          <div class="flex items-center space-x-2">
+            <span id="f-noise-marked-badge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 text-amber-300">
+              <i class="fa-solid fa-crosshairs mr-1"></i> <b id="f-noise-marked-count">0</b> regions
+            </span>
+            <span id="f-noise-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-cyan-400">
+              Score: <b id="f-noise-score">0/100</b>
+            </span>
+          </div>
+        </div>
+        <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
+          <img id="f-noise-img" src="" alt="Noise Heatmap" class="max-h-64 object-contain forensic-inspectable">
+        </div>
+        <p id="f-noise-desc" class="text-xs text-slate-400"></p>
+      </div>
+
+      <!-- Panel 3: Copy-Move Forgery -->
+      <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-white flex items-center space-x-2">
+            <i class="fa-solid fa-clone text-blue-400"></i>
+            <span>Copy-Move Feature Cloning</span>
+          </h3>
+          <div class="flex items-center space-x-2">
+            <span id="f-copymove-marked-badge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 text-amber-300">
+              <i class="fa-solid fa-crosshairs mr-1"></i> Patches Marked
+            </span>
+            <span id="f-copymove-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-blue-400">
+              Pairs: <b id="f-copymove-count">0</b>
+            </span>
+          </div>
+        </div>
+        <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
+          <img id="f-copymove-img" src="" alt="Copy-Move" class="max-h-64 object-contain forensic-inspectable">
+        </div>
+        <p id="f-copymove-desc" class="text-xs text-slate-400"></p>
+      </div>
+
+      <!-- Panel 4: AI Frequency Artifacts -->
+      <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-white flex items-center space-x-2">
+            <i class="fa-solid fa-brain text-cyan-400"></i>
+            <span>AI Splicing &amp; Spectral Roll-off</span>
+          </h3>
+          <div class="flex items-center space-x-2">
+            <span id="f-ai-marked-badge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 text-amber-300">
+              <i class="fa-solid fa-crosshairs mr-1"></i> <b id="f-ai-marked-count">0</b> anomalies
+            </span>
+            <span id="f-ai-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-emerald-400">
+              Score: <b id="f-ai-score">0/100</b>
+            </span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between text-[10px] bg-slate-900/60 px-2.5 py-1 rounded-lg border border-slate-800 text-slate-400">
+          <span><b>Baseline:</b> &lt;50 Clean</span>
+          <span class="text-rose-400"><b>Suspicious:</b> &ge;50 AI Artifacts</span>
+        </div>
+        <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
+          <img id="f-ai-img" src="" alt="AI Heatmap" class="max-h-64 object-contain forensic-inspectable">
+        </div>
+        <p id="f-ai-desc" class="text-xs text-slate-400"></p>
+      </div>
+
+    </div>
+
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/image_handoff.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/forensic.js') }}?v=2.4.5"></script>
+{% endblock %}

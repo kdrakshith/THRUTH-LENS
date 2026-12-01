@@ -1,0 +1,54 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Testing & caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables & secrets (use .env.example as template)
+.env
+.env.local
+.env.*.local
+
+# Local SQLite database & logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Runtime uploaded images, heatmaps, and generated PDF reports
+static/uploads/originals/*
+static/uploads/watermarked/*
+static/uploads/query/*
+static/uploads/forensic_cache/*
+static/uploads/reports/*
+!static/uploads/originals/.gitkeep
+!static/uploads/watermarked/.gitkeep
+!static/uploads/query/.gitkeep
+!static/uploads/forensic_cache/.gitkeep
+!static/uploads/reports/.gitkeep
+
+# Local third-party environments & scratch artifacts
+third_party/
+scratch/
+crop1.png
+crop2.png
+stripe.png
+test_cm*.jpg
+test_heatmap.jpg
+test_orig_heatmap.jpg
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+
+{% block title %}TruthLens - Image Registration & DL Watermarking{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6">
+
+  <!-- Header -->
+  <div class="glass-panel p-6 rounded-2xl border border-slate-800">
+    <div class="flex items-center space-x-3 mb-2">
+      <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: var(--nav-active-bg); border: 1px solid var(--nav-active-border); color: var(--accent-primary);">
+        <i class="fa-solid fa-stamp text-xl"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold text-white">Image Registration & Watermark Embedding</h1>
+        <p class="text-xs text-slate-400">Module 2: Securely register authentic original assets into the forensic database</p>
+      </div>
+    </div>
+    <p class="text-xs text-slate-300 mt-2 leading-relaxed">
+      Registering an original image assigns it a unique ID and embeds an invisible 64-bit digital watermark using a <b>PyTorch CNN Residual Encoder</b>. The watermarked file is visually similar to the original and can support later authentication after common image transfers.
+    </p>
+  </div>
+
+  <!-- Registration Form Card -->
+  <div id="upload-card" class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-6">
+    
+    <!-- Drag & Drop Zone -->
+    <div id="dropzone" class="dropzone-box rounded-xl p-8 text-center cursor-pointer relative group">
+      <input type="file" id="file-input" class="hidden" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff">
+      
+      <div id="dropzone-prompt" class="space-y-3">
+        <div class="w-16 h-16 mx-auto rounded-full flex items-center justify-center group-hover:scale-110 transition-transform" style="background: var(--nav-active-bg); border: 1px solid var(--nav-active-border); color: var(--accent-primary);">
+          <i class="fa-solid fa-cloud-arrow-up text-2xl"></i>
+        </div>
+        <div>
+          <p class="text-sm font-semibold text-slate-200">Drag & drop your original image here, or <span class="underline font-semibold" style="color: var(--accent-primary);">browse</span></p>
+          <p class="text-xs text-slate-500 mt-1">Supports PNG, JPG, JPEG, WEBP, BMP (Max 32MB)</p>
+        </div>
+      </div>
+
+      <!-- Live File Preview -->
+      <div id="preview-container" class="hidden space-y-4">
+        <div class="relative max-h-72 mx-auto inline-block rounded-lg overflow-hidden border border-slate-700 shadow-xl group">
+          <!-- Cyber Scanning Laser Beam & HUD Grid -->
+          <div id="register-scan-beam" class="cyber-scan-beam hidden"></div>
+          <div id="register-grid-overlay" class="cyber-grid-overlay absolute inset-0 hidden"></div>
+
+          <img id="image-preview" src="" alt="Selected Preview" class="max-h-72 object-contain bg-slate-900/80 forensic-inspectable">
+          <button type="button" id="remove-file-btn" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-slate-900/90 text-rose-400 hover:text-white hover:bg-rose-600 transition flex items-center justify-center z-40">
+            <i class="fa-solid fa-xmark text-sm"></i>
+          </button>
+        </div>
+        <div class="flex items-center justify-center gap-4 text-xs text-slate-400 font-mono">
+          <span id="preview-name" class="font-semibold text-slate-200"></span>
+          <span>&bull;</span>
+          <span id="preview-size"></span>
+          <span>&bull;</span>
+          <span id="preview-dim"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Registration Action Button -->
+
+    <div class="flex items-center justify-between pt-2">
+      <div class="text-xs text-slate-500 flex items-center space-x-1.5">
+        <i class="fa-solid fa-shield-halved" style="color: var(--accent-primary);"></i>
+        <span>Watermark payload derived via private HMAC salt; key never exposed.</span>
+      </div>
+      <button type="button" id="submit-btn" disabled class="btn-forensic-primary px-6 py-2.5 rounded-xl text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center space-x-2">
+        <i class="fa-solid fa-fingerprint"></i>
+        <span>Register &amp; Embed Watermark</span>
+      </button>
+    </div>
+
+    <!-- Progress Overlay -->
+    <div id="progress-container" class="hidden pt-4 border-t border-slate-800 space-y-3">
+      <div class="flex items-center justify-between text-xs">
+        <span id="progress-step-text" class="font-medium" style="color: var(--accent-light);">Computing SHA-256 hash...</span>
+        <span id="progress-percent" class="font-mono text-slate-400">30%</span>
+      </div>
+      <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+        <div id="progress-bar" class="h-2 rounded-full transition-all duration-300 w-[30%]" style="background: var(--brand-gradient);"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Registration Success Card (Hidden initially) -->
+  <div id="success-card" class="hidden glass-panel p-6 rounded-2xl border border-emerald-500/30 space-y-6">
+    <div class="flex items-center justify-between pb-4 border-b border-slate-800">
+      <div class="flex items-center space-x-3">
+        <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-2xl">
+          <i class="fa-solid fa-circle-check"></i>
+        </div>
+        <div>
+          <h2 class="text-lg font-bold text-white flex items-center space-x-2">
+            <span>Image Registered Successfully</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">SECURED</span>
+          </h2>
+          <p class="text-xs text-slate-400">Asset record indexed into database and digital watermark embedded.</p>
+        </div>
+      </div>
+      <button type="button" id="register-another-btn" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">
+        <i class="fa-solid fa-plus mr-1"></i> Register Another
+      </button>
+    </div>
+
+    <!-- Details Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+      
+      <!-- Box 1: Image ID & Cryptography -->
+      <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3">
+        <div class="text-slate-400 font-medium uppercase tracking-wider text-[10px] flex items-center justify-between">
+          <span>Asset Identification</span>
+          <i class="fa-solid fa-id-badge text-blue-400"></i>
+        </div>
+        <div>
+          <span class="text-slate-400 text-[11px]">Unique Image ID:</span>
+          <div class="flex items-center space-x-2 mt-0.5">
+            <span id="result-id" class="text-sm font-mono font-bold text-cyan-300"></span>
+            <button onclick="navigator.clipboard.writeText(document.getElementById('result-id').innerText); alert('Copied ID!')" class="text-slate-400 hover:text-white" title="Copy ID">
+              <i class="fa-regular fa-copy"></i>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <span class="text-slate-400 text-[11px]">Cryptographic SHA-256 Hash:</span>
+          <div class="flex items-center space-x-2 mt-0.5">
+            <span id="result-sha256" class="p-2 rounded bg-slate-950/80 font-mono text-[10px] text-cyan-300 break-all border border-slate-800/80 w-full select-all">--</span>
+            <button onclick="navigator.clipboard.writeText(document.getElementById('result-sha256').innerText); alert('Copied SHA-256 Hash!')" class="text-slate-400 hover:text-white" title="Copy SHA-256">
+              <i class="fa-regular fa-copy"></i>
+            </button>
+          </div>
+          <div class="mt-1 text-[10px] text-emerald-400 flex items-center space-x-1">
+            <i class="fa-solid fa-lock text-[9px]"></i>
+            <span>Hash attached to asset &amp; recorded in database for tamper detection.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Box 2: Deep Learning Watermark Metrics -->
+      <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3">
+        <div class="text-slate-400 font-medium uppercase tracking-wider text-[10px] flex items-center justify-between">
+          <span>CNN Watermark Injection</span>
+          <i class="fa-solid fa-brain text-indigo-400"></i>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="p-2 rounded bg-slate-950/60 border border-slate-800">
+            <div class="text-[10px] text-slate-400">PSNR</div>
+            <div id="result-psnr" class="text-sm font-bold text-emerald-400 mt-0.5">-- dB</div>
+          </div>
+          <div class="p-2 rounded bg-slate-950/60 border border-slate-800">
+            <div class="text-[10px] text-slate-400">MSE</div>
+            <div id="result-mse" class="text-sm font-bold text-slate-200 mt-0.5">--</div>
+          </div>
+          <div class="p-2 rounded bg-slate-950/60 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Max Delta</div>
+            <div id="result-maxdelta" class="text-sm font-bold text-slate-200 mt-0.5">--</div>
+          </div>
+        </div>
+
+        <div>
+          <span class="text-slate-400 text-[11px]">64-Bit Payload:</span>
+          <div class="p-2 rounded bg-slate-950/80 font-mono text-[10px] text-emerald-300 break-all border border-slate-800/80 mt-1 select-all" id="result-payload">
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-400 leading-snug">
+          High PSNR (&gt;42 dB) confirms mathematically imperceptible embedding. The watermark is resistant to light cropping, scaling, and compression.
+        </p>
+      </div>
+
+    </div>
+
+    <!-- Visual Comparison & Download Actions -->
+    <div class="p-4 rounded-xl bg-slate-900/50 border border-slate-800 space-y-4">
+      <div class="flex items-center justify-between">
+        <h4 class="text-xs font-semibold text-slate-200 flex items-center space-x-2">
+          <i class="fa-solid fa-images text-blue-400"></i>
+          <span>Original vs Watermarked File Inspection</span>
+        </h4>
+        <span class="text-[10px] text-emerald-400 font-medium">Imperceptible Distortion</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="space-y-1.5 text-center">
+          <div class="rounded-lg overflow-hidden border border-slate-800 bg-slate-950/50 h-52 flex items-center justify-center">
+            <img id="result-orig-img" src="" alt="Original Image" class="max-h-52 object-contain">
+          </div>
+          <span class="text-[11px] font-medium text-slate-400">Original Upload</span>
+        </div>
+        <div class="space-y-1.5 text-center">
+          <div class="rounded-lg overflow-hidden border border-slate-800 bg-slate-950/50 h-52 flex items-center justify-center">
+            <img id="result-wm-img" src="" alt="Watermarked Image" class="max-h-52 object-contain">
+          </div>
+          <span class="text-[11px] font-medium text-emerald-400">Watermarked File (DL Embedded)</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-3 pt-2">
+        <a id="download-wm-btn" href="#" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition flex items-center space-x-2">
+          <i class="fa-solid fa-download"></i>
+          <span>Download Watermarked Image</span>
+        </a>
+        <a id="verify-now-btn" href="{{ url_for('verify_page') }}" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-lg shadow-blue-600/30 transition flex items-center space-x-2">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <span>Verify &amp; Authenticate</span>
+        </a>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/register.js', v='2.4.4') }}"></script>
+{% endblock %}

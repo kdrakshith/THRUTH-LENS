@@ -1,0 +1,1054 @@
+/* =========================================================================
+   TruthLens Unique Non-Blue Cyber-Forensic Theming Engine & Interactive Gestures
+   ========================================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* =========================================================================
+   1. Dynamic Palettes (Strictly Non-Dark-Blue Aesthetics)
+   ========================================================================= */
+
+/* Default Theme: Charcoal & Orange */
+:root,
+body,
+body.theme-charcoal,
+html.theme-charcoal {
+  --bg-main: #120b10;
+  --bg-card: rgba(23, 15, 19, 0.96);
+  --bg-card-hover: rgba(32, 18, 21, 0.98);
+  --border-subtle: rgba(255, 132, 48, 0.3);
+  --border-glow: rgba(255, 153, 70, 0.7);
+  --accent-primary: #ff7a1a;
+  --accent-secondary: #ffa04d;
+  --accent-light: #ffddb8;
+  --accent-glow: rgba(255, 122, 26, 0.4);
+  --brand-gradient: linear-gradient(135deg, #f05a13 0%, #ff7a1a 54%, #ffa04d 100%);
+  --nav-active-bg: rgba(255, 122, 26, 0.2);
+  --nav-active-text: #fff0e1;
+  --nav-active-border: rgba(255, 160, 77, 0.58);
+  --btn-primary-bg: #f26412;
+  --btn-primary-hover: #ff7a1a;
+  --btn-shadow: rgba(255, 122, 26, 0.38);
+  --orb-color-1: #ffa04d;
+  --orb-color-2: #ff711f;
+  --orb-color-3: #8f321f;
+  --grid-line: rgba(255, 160, 77, 0.06);
+  --hud-highlight: #ffc18c;
+}
+
+/* Theme 2: Cyber Ruby & Blood Moon (Deep Midnight Velvet & Neon Crimson) */
+body.theme-crimson,
+html.theme-crimson {
+  --bg-main: #0e0508;
+  --bg-card: rgba(26, 10, 16, 0.82);
+  --bg-card-hover: rgba(40, 14, 24, 0.92);
+  --border-subtle: #421625;
+  --border-glow: rgba(244, 63, 94, 0.55);
+  --accent-primary: #f43f5e;
+  --accent-secondary: #fb7185;
+  --accent-light: #fecdd3;
+  --accent-glow: rgba(244, 63, 94, 0.45);
+  --brand-gradient: linear-gradient(135deg, #f43f5e 0%, #e11d48 50%, #fb7185 100%);
+  --nav-active-bg: rgba(244, 63, 94, 0.22);
+  --nav-active-text: #fecdd3;
+  --nav-active-border: rgba(244, 63, 94, 0.5);
+  --btn-primary-bg: #e11d48;
+  --btn-primary-hover: #f43f5e;
+  --btn-shadow: rgba(244, 63, 94, 0.45);
+  --orb-color-1: #e11d48;
+  --orb-color-2: #fb7185;
+  --orb-color-3: #be123c;
+  --grid-line: rgba(244, 63, 94, 0.05);
+  --hud-highlight: #fb7185;
+}
+
+/* Theme 3: Matrix Jade & Cyber Malachite (Cold Forest Obsidian & Neon Mint) */
+body.theme-emerald,
+html.theme-emerald {
+  --bg-main: #030a06;
+  --bg-card: rgba(7, 24, 15, 0.82);
+  --bg-card-hover: rgba(11, 38, 23, 0.92);
+  --border-subtle: #114023;
+  --border-glow: rgba(16, 185, 129, 0.55);
+  --accent-primary: #10b981;
+  --accent-secondary: #00f59b;
+  --accent-light: #a7f3d0;
+  --accent-glow: rgba(16, 185, 129, 0.45);
+  --brand-gradient: linear-gradient(135deg, #10b981 0%, #00f59b 50%, #34d399 100%);
+  --nav-active-bg: rgba(16, 185, 129, 0.22);
+  --nav-active-text: #a7f3d0;
+  --nav-active-border: rgba(16, 185, 129, 0.5);
+  --btn-primary-bg: #059669;
+  --btn-primary-hover: #10b981;
+  --btn-shadow: rgba(16, 185, 129, 0.45);
+  --orb-color-1: #059669;
+  --orb-color-2: #00f59b;
+  --orb-color-3: #047857;
+  --grid-line: rgba(16, 185, 129, 0.05);
+  --hud-highlight: #34d399;
+}
+
+/* Theme 4: Volcanic Amber & Cyber Espresso (Espresso Obsidian & Cyber Gold) */
+body.theme-amber,
+html.theme-amber {
+  --bg-main: #0d0804;
+  --bg-card: rgba(26, 16, 9, 0.82);
+  --bg-card-hover: rgba(42, 25, 14, 0.92);
+  --border-subtle: #452410;
+  --border-glow: rgba(245, 158, 11, 0.55);
+  --accent-primary: #f59e0b;
+  --accent-secondary: #f97316;
+  --accent-light: #fde68a;
+  --accent-glow: rgba(245, 158, 11, 0.45);
+  --brand-gradient: linear-gradient(135deg, #f59e0b 0%, #f97316 50%, #ea580c 100%);
+  --nav-active-bg: rgba(245, 158, 11, 0.22);
+  --nav-active-text: #fde68a;
+  --nav-active-border: rgba(245, 158, 11, 0.5);
+  --btn-primary-bg: #d97706;
+  --btn-primary-hover: #f59e0b;
+  --btn-shadow: rgba(245, 158, 11, 0.45);
+  --orb-color-1: #d97706;
+  --orb-color-2: #f97316;
+  --orb-color-3: #b45309;
+  --grid-line: rgba(245, 158, 11, 0.05);
+  --hud-highlight: #fbbf24;
+}
+
+/* Global Base */
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background:
+    radial-gradient(ellipse 34% 25% at 70% 0%, rgba(255, 111, 38, 0.34), transparent 72%),
+    radial-gradient(ellipse 52% 35% at 50% 10%, rgba(142, 46, 27, 0.22), transparent 78%),
+    linear-gradient(115deg, #100a10 0%, #1d1015 48%, #110a10 100%) !important;
+  background-attachment: fixed !important;
+  color: #f1f5f9;
+  min-height: 100vh;
+  position: relative;
+  overflow-x: hidden;
+  transition: background 0.4s ease;
+}
+
+/* Restrained corporate finish for the default charcoal and orange theme. */
+body.theme-charcoal #forensic-ambient-canvas,
+body.theme-charcoal .ambient-orb,
+body.theme-charcoal .cyber-grid {
+  display: none !important;
+}
+
+body.theme-charcoal .glass-panel {
+  background: rgba(22, 14, 18, 0.94) !important;
+  border-color: rgba(255, 118, 55, 0.34) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.theme-charcoal .glass-panel:hover,
+body.theme-charcoal .glass-panel-interactive:hover {
+  border-color: rgba(255, 152, 76, 0.62) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+}
+
+body.theme-charcoal .glass-panel-interactive:hover {
+  transform: translateY(-1px);
+}
+
+body.theme-charcoal .dropzone-box::before,
+body.theme-charcoal .dropzone-box::after {
+  display: none;
+}
+
+body.theme-charcoal .dropzone-box:hover,
+body.theme-charcoal .dropzone-box.dragover {
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.14) !important;
+  transform: none;
+}
+
+body.theme-charcoal .btn-forensic-primary,
+body.theme-charcoal .tab-active {
+  background: #f36d16 !important;
+  box-shadow: none !important;
+}
+
+body.theme-charcoal .btn-forensic-primary:hover {
+  background: #ff8126 !important;
+  filter: none;
+  transform: none;
+  box-shadow: none !important;
+}
+
+.dashboard-hero {
+  min-height: 230px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dashboard-hero::after {
+  content: '';
+  position: absolute;
+  height: 1px;
+  left: 8%;
+  right: 8%;
+  bottom: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 126, 40, 0.78), transparent);
+  box-shadow: 0 0 18px rgba(255, 126, 40, 0.38);
+}
+
+.dashboard-hero-glow {
+  position: absolute;
+  width: min(780px, 90vw);
+  height: 260px;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse, rgba(245, 82, 27, 0.27) 0%, rgba(150, 43, 26, 0.14) 38%, transparent 72%);
+  filter: blur(24px);
+  pointer-events: none;
+}
+
+.dashboard-hero-title {
+  font-size: clamp(2.2rem, 5vw, 3.75rem);
+  line-height: 1.08;
+}
+
+.dashboard-hero-title span {
+  color: #ff8538;
+  text-shadow: 0 0 28px rgba(255, 122, 26, 0.3);
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.app-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 50;
+  width: 250px;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 16px 18px;
+  background: rgba(17, 11, 15, 0.97);
+  border-right: 1px solid rgba(255, 118, 55, 0.32);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 8px 24px;
+  color: #fff;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sidebar-brand-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: #fff;
+  font-size: 19px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #ff8a36, #f05412);
+  box-shadow: 0 5px 20px rgba(255, 104, 25, 0.3);
+}
+
+.sidebar-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sidebar-brand-copy strong {
+  font-size: 19px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.sidebar-brand-copy small {
+  color: #c28a6c;
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  font-weight: 700;
+}
+
+.sidebar-section-label {
+  margin: 26px 10px 10px;
+  color: #81757a;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: #c6bdc0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.sidebar-link i {
+  width: 18px;
+  color: #a99a9f;
+  text-align: center;
+  font-size: 14px;
+}
+
+.sidebar-link:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.sidebar-link:hover i,
+.sidebar-link.active i {
+  color: var(--accent-primary);
+}
+
+.sidebar-link.active {
+  color: #fff2e9;
+  background: linear-gradient(90deg, rgba(255, 111, 31, 0.24), rgba(255, 111, 31, 0.08));
+  border-color: rgba(255, 145, 65, 0.4);
+  font-weight: 650;
+}
+
+.sidebar-bottom {
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+  padding: 16px 8px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #a99da1;
+  font-size: 11px;
+}
+
+.sidebar-system-status {
+  display: grid;
+  grid-template-columns: 8px auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+}
+
+.sidebar-system-status strong {
+  overflow: hidden;
+  color: #d3cbc9;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-model-status {
+  padding-left: 16px;
+  color: #c88c69;
+}
+
+.sidebar-model-status i {
+  margin-right: 6px;
+}
+
+.app-main {
+  min-height: 100vh;
+  margin-left: 250px;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-topbar {
+  min-height: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 0 34px;
+  border-bottom: 1px solid rgba(255, 118, 55, 0.27);
+  background: rgba(17, 11, 15, 0.72);
+}
+
+.topbar-context {
+  margin-right: auto;
+  color: #9f9295;
+  font-size: 12px;
+  letter-spacing: 0.025em;
+}
+
+.flash-message-wrap {
+  width: 100%;
+  max-width: 1500px;
+  margin: 16px auto 0;
+  padding: 0 34px;
+}
+
+.app-content {
+  flex: 1;
+  width: 100%;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 20px 34px 28px;
+}
+
+.app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 18px 34px;
+  border-top: 1px solid rgba(255, 118, 55, 0.24);
+  background: rgba(17, 11, 15, 0.72);
+  color: #918589;
+  font-size: 10px;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer-brand i {
+  color: var(--accent-primary);
+}
+
+.footer-brand strong {
+  color: #d8ced0;
+}
+
+.footer-capabilities {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.footer-capabilities span {
+  color: var(--accent-primary);
+}
+
+.dashboard-hero-secondary {
+  color: #f8e7df;
+  background: rgba(24, 14, 17, 0.68);
+  border: 1px solid rgba(255, 138, 61, 0.4);
+}
+
+.dashboard-hero-secondary:hover {
+  color: #fff;
+  border-color: rgba(255, 138, 61, 0.76);
+  background: rgba(76, 33, 23, 0.55);
+}
+
+@media (max-width: 640px) {
+  .dashboard-hero {
+    min-height: 210px;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-sidebar {
+    position: sticky;
+    inset: auto;
+    width: 100%;
+    padding: 10px 16px 8px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 118, 55, 0.32);
+  }
+
+  .sidebar-brand {
+    padding: 0 4px 10px;
+    border-bottom: 0;
+  }
+
+  .sidebar-brand-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+  }
+
+  .sidebar-brand-copy strong {
+    font-size: 16px;
+  }
+
+  .sidebar-brand-copy small,
+  .sidebar-section-label,
+  .sidebar-bottom {
+    display: none;
+  }
+
+  .sidebar-nav {
+    flex-direction: row;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+
+  .sidebar-link {
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .app-main {
+    margin-left: 0;
+  }
+
+  .app-topbar {
+    min-height: 58px;
+    padding: 0 20px;
+  }
+
+  .flash-message-wrap,
+  .app-content {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+
+  .app-footer {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+}
+
+code, .font-mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* =========================================================================
+   2. Cyber Grid & Atmospheric Ambient Floating Nebula Lights
+   ========================================================================= */
+.cyber-grid {
+  background-image: 
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(130px);
+  opacity: 0.22;
+  pointer-events: none;
+  z-index: 0;
+  transition: background 0.6s ease;
+}
+
+.orb-1 {
+  width: 550px;
+  height: 550px;
+  background: radial-gradient(circle, var(--orb-color-1) 0%, transparent 70%);
+  top: -120px;
+  left: 5%;
+  animation: float-orb-1 20s ease-in-out infinite alternate;
+}
+
+.orb-2 {
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle, var(--orb-color-2) 0%, transparent 70%);
+  bottom: 0%;
+  right: -100px;
+  animation: float-orb-2 24s ease-in-out infinite alternate;
+}
+
+.orb-3 {
+  width: 450px;
+  height: 450px;
+  background: radial-gradient(circle, var(--orb-color-3) 0%, transparent 70%);
+  top: 35%;
+  left: 60%;
+  animation: float-orb-3 16s ease-in-out infinite alternate;
+}
+
+@keyframes float-orb-1 {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(80px, 60px) scale(1.1); }
+  100% { transform: translate(-40px, 90px) scale(0.95); }
+}
+
+@keyframes float-orb-2 {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-90px, -70px) scale(1.15); }
+  100% { transform: translate(60px, -40px) scale(0.9); }
+}
+
+@keyframes float-orb-3 {
+  0% { transform: translate(0, 0) scale(0.9); }
+  50% { transform: translate(-60px, 80px) scale(1.08); }
+  100% { transform: translate(70px, -50px) scale(1); }
+}
+
+/* =========================================================================
+   3. Glassmorphism Panels (Strictly Themed, No Dark Blue Bleed)
+   ========================================================================= */
+.glass-panel {
+  background: var(--bg-card) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle) !important;
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), 
+              border-color 0.3s ease, 
+              box-shadow 0.3s ease,
+              background-color 0.3s ease;
+  position: relative;
+  z-index: 10;
+}
+
+.glass-panel:hover {
+  border-color: var(--border-glow) !important;
+  box-shadow: 0 16px 36px -12px var(--btn-shadow), 0 0 24px var(--accent-glow);
+}
+
+.glass-panel-interactive:hover {
+  transform: translateY(-3px);
+  border-color: var(--border-glow) !important;
+  box-shadow: 0 20px 40px -12px var(--btn-shadow), 0 0 30px var(--accent-glow);
+}
+
+/* =========================================================================
+   4. Drag & Drop Forensic HUD Zone with Laser Corner Reticles
+   ========================================================================= */
+.dropzone-box {
+  position: relative;
+  border: 2px dashed var(--border-subtle) !important;
+  background: var(--bg-card) !important;
+  border-radius: 1rem;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+.dropzone-box::before, .dropzone-box::after {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  transition: all 0.3s ease;
+  z-index: 20;
+}
+
+.dropzone-box::before {
+  top: 8px;
+  left: 8px;
+  border-top: 2px solid var(--accent-primary) !important;
+  border-left: 2px solid var(--accent-primary) !important;
+}
+
+.dropzone-box::after {
+  bottom: 8px;
+  right: 8px;
+  border-bottom: 2px solid var(--accent-primary) !important;
+  border-right: 2px solid var(--accent-primary) !important;
+}
+
+.dropzone-box:hover::before, .dropzone-box.dragover::before {
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  border-color: var(--accent-secondary) !important;
+  filter: drop-shadow(0 0 8px var(--accent-secondary));
+}
+
+.dropzone-box:hover::after, .dropzone-box.dragover::after {
+  bottom: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border-color: var(--accent-secondary) !important;
+  filter: drop-shadow(0 0 8px var(--accent-secondary));
+}
+
+.dropzone-box.dragover, .dropzone-box:hover {
+  border-color: var(--accent-primary) !important;
+  background: var(--bg-card-hover) !important;
+  box-shadow: 0 0 25px var(--accent-glow), inset 0 0 15px var(--accent-glow) !important;
+}
+
+.dropzone-box.dragover {
+  transform: scale(1.015);
+  border-style: solid !important;
+}
+
+/* =========================================================================
+   5. Holographic Laser Scan Sweep Beam & HUD Overlay
+   ========================================================================= */
+@keyframes laser-sweep {
+  0% { top: 0%; opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { top: 100%; opacity: 0; }
+}
+
+.cyber-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--accent-primary) 20%, #ffffff 50%, var(--accent-primary) 80%, transparent) !important;
+  box-shadow: 0 0 16px var(--accent-primary), 0 0 32px var(--accent-secondary) !important;
+  animation: laser-sweep 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.cyber-grid-overlay {
+  background-image: radial-gradient(var(--border-glow) 1px, transparent 1px) !important;
+  background-size: 16px 16px;
+  pointer-events: none;
+  z-index: 25;
+}
+
+/* =========================================================================
+   6. Universal Theme Buttons & Badges
+   ========================================================================= */
+.btn-forensic-primary {
+  background: var(--brand-gradient) !important;
+  box-shadow: 0 4px 15px var(--btn-shadow) !important;
+  color: #ffffff !important;
+  border: none !important;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-forensic-primary:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px var(--btn-shadow) !important;
+}
+
+.btn-forensic-primary:active {
+  transform: translateY(0);
+}
+
+.btn-forensic-primary:disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  filter: grayscale(0.5);
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.tab-active {
+  background: var(--brand-gradient) !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 12px var(--btn-shadow) !important;
+}
+
+.btn-shine {
+  position: relative;
+  overflow: hidden;
+  transition: all 0.25s ease;
+}
+
+.btn-shine::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -70%;
+  width: 50%;
+  height: 200%;
+  background: linear-gradient(
+    60deg,
+    transparent,
+    rgba(255, 255, 255, 0.3),
+    transparent
+  );
+  transform: rotate(25deg);
+  transition: none;
+  pointer-events: none;
+}
+
+.btn-shine:hover::after {
+  left: 130%;
+  transition: left 0.85s ease-in-out;
+}
+
+/* Badges */
+.badge-theme {
+  background: var(--nav-active-bg) !important;
+  color: var(--nav-active-text) !important;
+  border: 1px solid var(--nav-active-border) !important;
+}
+
+.badge-authentic {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.badge-warning {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.badge-danger {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.badge-info {
+  background-color: var(--nav-active-bg);
+  color: var(--nav-active-text);
+  border: 1px solid var(--nav-active-border);
+}
+
+/* =========================================================================
+   7. Interactive Forensic Pixel Loupe (Magnifier Reticle)
+   ========================================================================= */
+.forensic-loupe-container {
+  position: relative;
+  cursor: crosshair;
+  overflow: hidden;
+}
+
+.forensic-loupe {
+  position: absolute;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-primary) !important;
+  box-shadow: 0 0 20px var(--accent-glow), inset 0 0 15px rgba(0, 0, 0, 0.8) !important;
+  pointer-events: none;
+  display: none;
+  z-index: 100;
+  background-repeat: no-repeat;
+  background-color: var(--bg-main) !important;
+}
+
+.forensic-loupe::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 15%;
+  right: 15%;
+  height: 1px;
+  background: var(--accent-primary) !important;
+  box-shadow: 0 0 4px var(--accent-primary);
+}
+
+.forensic-loupe::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 15%;
+  bottom: 15%;
+  width: 1px;
+  background: var(--accent-primary) !important;
+  box-shadow: 0 0 4px var(--accent-primary);
+}
+
+.loupe-hud-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-card) !important;
+  border: 1px solid var(--accent-primary) !important;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--accent-light) !important;
+  white-space: nowrap;
+  letter-spacing: 0.5px;
+}
+
+/* =========================================================================
+   8. Split-Screen Draggable Comparison Slider
+   ========================================================================= */
+.split-slider-container {
+  position: relative;
+  width: 100%;
+  height: 380px;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--bg-main) !important;
+  user-select: none;
+}
+
+.split-slider-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.split-slider-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 50%;
+  overflow: hidden;
+  border-right: 2px solid var(--accent-primary) !important;
+  box-shadow: 2px 0 12px var(--accent-glow) !important;
+  z-index: 10;
+}
+
+.split-slider-overlay img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+
+.split-slider-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--bg-card) !important;
+  border: 2px solid var(--accent-primary) !important;
+  box-shadow: 0 0 15px var(--accent-glow) !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+  z-index: 20;
+  color: var(--accent-light) !important;
+  font-size: 12px;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.split-slider-handle:hover {
+  transform: translate(-50%, -50%) scale(1.15);
+  box-shadow: 0 0 25px var(--accent-glow) !important;
+}
+
+/* =========================================================================
+   9. Custom Scrollbar & Toast
+   ========================================================================= */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-main);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-primary);
+}
+
+.copy-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--bg-card) !important;
+  border: 1px solid var(--border-glow) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 20px var(--accent-glow) !important;
+  color: #f1f5f9;
+  padding: 10px 18px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  z-index: 9999;
+  transform: translateY(100px);
+  opacity: 0;
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.copy-toast.show {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+/* =========================================================================
+   10. Full-Screen Forensic Interactive Zoom & Pan Lightbox Modal
+   ========================================================================= */
+.forensic-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 4, 18, 0.96) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease-in-out;
+}
+
+.forensic-modal-backdrop.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.forensic-modal-viewport {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.forensic-modal-viewport.panning {
+  cursor: grabbing;
+}
+
+.forensic-modal-img {
+  max-width: 90vw;
+  max-height: 82vh;
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: auto;
+  border-radius: 8px;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.95), 0 0 20px var(--accent-glow) !important;
+}
+
+.forensic-inspectable {
+  cursor: zoom-in;
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.forensic-inspectable:hover {
+  filter: brightness(1.08);
+}

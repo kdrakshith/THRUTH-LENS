@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}TruthLens - Digital Image Authentication & Forensics{% endblock %}</title>
+  
+  <!-- Immediate Theme Initializer to Prevent Flash -->
+  <script>
+    (function() {
+      localStorage.setItem('truthlens_theme', 'charcoal');
+      document.documentElement.className = 'dark theme-charcoal';
+    })();
+  </script>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#fff7ed',
+              100: '#ffedd5',
+              500: '#f97316',
+              600: '#ea580c',
+              700: '#c2410c',
+              800: '#9a3412',
+              900: '#7c2d12',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.6.2">
+</head>
+<body class="theme-charcoal text-slate-100 flex flex-col min-h-screen relative overflow-x-hidden selection:bg-orange-600 selection:text-white">
+
+  <!-- Ambient Animated Cyber Mesh, Floating Particles Canvas & Glowing Lights -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+    <canvas id="forensic-ambient-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-0"></canvas>
+    <div class="cyber-grid absolute inset-0 opacity-25"></div>
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="app-sidebar">
+      <a href="{{ url_for('index') }}" class="sidebar-brand">
+        <span class="sidebar-brand-icon"><i class="fa-solid fa-fingerprint"></i></span>
+        <span class="sidebar-brand-copy">
+          <strong>TruthLens</strong>
+          <small>FORENSIC V2.4</small>
+        </span>
+      </a>
+
+      <div class="sidebar-section-label">WORKSPACE</div>
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <a href="{{ url_for('index') }}" class="sidebar-link {% if active_page == 'dashboard' %}active{% endif %}">
+          <i class="fa-solid fa-chart-line"></i><span>Dashboard</span>
+        </a>
+        <a href="{{ url_for('register_page') }}" class="sidebar-link {% if active_page == 'register' %}active{% endif %}">
+          <i class="fa-solid fa-stamp"></i><span>Register Image</span>
+        </a>
+        <a href="{{ url_for('verify_page') }}" class="sidebar-link {% if active_page == 'verify' %}active{% endif %}">
+          <i class="fa-solid fa-magnifying-glass-chart"></i><span>Verify &amp; Authenticate</span>
+        </a>
+        <a href="{{ url_for('forensic_page') }}" class="sidebar-link {% if active_page == 'forensic' %}active{% endif %}">
+          <i class="fa-solid fa-microscope"></i><span>Forensic Lab</span>
+        </a>
+        <a href="{{ url_for('reports_page') }}" class="sidebar-link {% if active_page == 'reports' %}active{% endif %}">
+          <i class="fa-solid fa-file-shield"></i><span>Case Reports</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="sidebar-system-status">
+          <span class="sidebar-status-dot"></span>
+          <span>Database</span>
+          <strong>{{ db_name }}</strong>
+        </div>
+        <div class="sidebar-model-status"><i class="fa-solid fa-microchip"></i> PyTorch CNN</div>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="app-topbar">
+        <div class="topbar-context">Digital Image Authentication &amp; Forensics</div>
+        <a href="{{ url_for('verify_page') }}" class="btn-shine btn-forensic-primary text-xs font-semibold px-4 py-2.5 rounded-lg inline-flex items-center gap-2 transition-all">
+          <i class="fa-solid fa-shield-halved"></i><span>New Scan</span>
+        </a>
+      </header>
+
+      <!-- Flash Messages -->
+      <div class="flash-message-wrap">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+              <div class="mb-4 p-3.5 rounded-lg text-sm flex items-center justify-between {% if category == 'error' %}bg-red-950/70 border border-red-800 text-red-200{% else %}badge-theme{% endif %}">
+                <div class="flex items-center space-x-2">
+                  <i class="fa-solid {% if category == 'error' %}fa-circle-exclamation text-red-400{% else %}fa-circle-info{% endif %}"></i>
+                  <span>{{ message }}</span>
+                </div>
+                <button onclick="this.parentElement.remove()" class="text-slate-400 hover:text-white">
+                  <i class="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+      </div>
+
+      <main class="app-content">
+        {% block content %}{% endblock %}
+      </main>
+
+      <footer class="app-footer">
+        <div class="footer-brand"><i class="fa-solid fa-fingerprint"></i><strong>TruthLens Forensics</strong><span>&copy; 2026</span></div>
+        <div class="footer-capabilities">SHA-256 &amp; pHash <span>•</span> Watermark Analysis <span>•</span> Digital Forensics</div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Ambient Animated Cyber-Forensic Particle Canvas Script -->
+  <script src="{{ url_for('static', filename='js/ambient_canvas.js') }}?v=2.5.0"></script>
+
+  <!-- Global Forensic Interactive Gestures Script -->
+  <script src="{{ url_for('static', filename='js/gestures.js') }}?v=2.5.0"></script>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

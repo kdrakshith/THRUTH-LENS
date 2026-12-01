@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+
+{% block title %}TruthLens - Forensic Case Archive{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Header -->
+  <div class="glass-panel no-tilt p-6 rounded-2xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div>
+      <div class="flex items-center space-x-3 mb-1">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: var(--nav-active-bg); border: 1px solid var(--nav-active-border); color: var(--accent-primary);">
+          <i class="fa-solid fa-file-shield text-xl"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold text-white">Forensic Investigation Archive</h1>
+          <p class="text-xs text-slate-400">Review historical analysis cases and download forensic PDF reports</p>
+        </div>
+      </div>
+    </div>
+    <div>
+      <a href="{{ url_for('verify_page') }}" class="btn-forensic-primary px-4 py-2.5 rounded-xl text-white text-xs font-semibold transition flex items-center space-x-2">
+        <i class="fa-solid fa-plus"></i>
+        <span>New Forensic Examination</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Search & Filter Controls -->
+  <div class="glass-panel no-tilt p-4 rounded-xl border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+    <div class="relative w-full sm:w-80">
+      <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-500"></i>
+      <input type="text" id="report-search" placeholder="Search by Case ID or filename..." class="w-full bg-slate-900 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-slate-200 placeholder-slate-500 focus:outline-none transition" style="focus:border-color: var(--accent-primary);">
+    </div>
+
+    <div class="flex items-center space-x-2 w-full sm:w-auto">
+      <span class="text-slate-400">Filter Verdict:</span>
+      <select id="verdict-filter" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-slate-200 focus:outline-none text-xs">
+        <option value="ALL">All Verdicts</option>
+        <option value="AUTHENTIC">Authentic / Clean</option>
+        <option value="TAMPERED">Tampered / Modified</option>
+        <option value="SUSPICIOUS">Suspicious</option>
+        <option value="UNREGISTERED">Unregistered Cases</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Table Container -->
+  <div class="glass-panel no-tilt rounded-2xl border border-slate-800 overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="bg-slate-900/80 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
+          <tr>
+            <th class="py-3.5 px-4">Case Reference</th>
+            <th class="py-3.5 px-4">Filename</th>
+            <th class="py-3.5 px-4">Scenario</th>
+            <th class="py-3.5 px-4">SHA-256 Match</th>
+            <th class="py-3.5 px-4">DL Watermark</th>
+            <th class="py-3.5 px-4">Verdict</th>
+            <th class="py-3.5 px-4">Date</th>
+            <th class="py-3.5 px-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="reports-table-body" class="divide-y divide-slate-800/60 text-slate-300">
+          {% if records and records|length > 0 %}
+            {% for rec in records %}
+              <tr class="hover:bg-slate-800/30 transition report-row" 
+                  data-case="{{ rec.analysis_id|lower }}" 
+                  data-file="{{ rec.query_filename|lower }}"
+                  data-verdict="{{ rec.verdict|lower }}">
+                <td class="py-3 px-4 font-mono font-semibold text-cyan-300">
+                  <a href="{{ url_for('report_detail_page', analysis_id=rec.analysis_id) }}" class="hover:underline">
+                    {{ rec.analysis_id }}
+                  </a>
+                </td>
+                <td class="py-3 px-4 max-w-[180px] truncate" title="{{ rec.query_filename }}">
+                  {{ rec.query_filename }}
+                </td>
+                <td class="py-3 px-4">
+                  {% if rec.is_registered_match %}
+                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      Scenario A (Reg)
+                    </span>
+                  {% else %}
+                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                      Scenario B (Unreg)
+                    </span>
+                  {% endif %}
+                </td>
+                <td class="py-3 px-4">
+                  {% if rec.sha256_match %}
+                    <span class="text-emerald-400 font-medium"><i class="fa-solid fa-check mr-1"></i> Match</span>
+                  {% else %}
+                    <span class="text-slate-500">Diff / None</span>
+                  {% endif %}
+                </td>
+                <td class="py-3 px-4">
+                  {% if rec.watermark_detected %}
+                    <span class="text-indigo-400 font-medium"><i class="fa-solid fa-check mr-1"></i> Verified</span>
+                  {% else %}
+                    <span class="text-slate-500">Not Found</span>
+                  {% endif %}
+                </td>
+                <td class="py-3 px-4">
+                  {% if 'AUTHENTIC' in rec.verdict or 'CLEAN' in rec.verdict %}
+                    <span class="badge-authentic px-2.5 py-0.5 rounded-full text-[10px] font-semibold">
+                      {{ rec.verdict.replace('_', ' ') }}
+                    </span>
+                  {% elif 'TAMPERED' in rec.verdict or 'MODIFIED' in rec.verdict %}
+                    <span class="badge-danger px-2.5 py-0.5 rounded-full text-[10px] font-semibold">
+                      {{ rec.verdict.replace('_', ' ') }}
+                    </span>
+                  {% elif 'SUSPICIOUS' in rec.verdict %}
+                    <span class="badge-warning px-2.5 py-0.5 rounded-full text-[10px] font-semibold">
+                      {{ rec.verdict.replace('_', ' ') }}
+                    </span>
+                  {% else %}
+                    <span class="badge-info px-2.5 py-0.5 rounded-full text-[10px] font-semibold">
+                      {{ rec.verdict.replace('_', ' ') }}
+                    </span>
+                  {% endif %}
+                </td>
+                <td class="py-3 px-4 text-slate-400 font-mono text-[11px]">
+                  {{ rec.created_at }}
+                </td>
+                <td class="py-3 px-4 text-right space-x-2">
+                  <a href="{{ url_for('report_detail_page', analysis_id=rec.analysis_id) }}" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition inline-block" title="View Dossier">
+                    <i class="fa-solid fa-eye text-xs"></i>
+                  </a>
+                  <a href="{{ url_for('download_pdf_report', analysis_id=rec.analysis_id) }}" class="p-1.5 rounded bg-blue-600/20 hover:bg-blue-600/40 text-blue-400 border border-blue-500/30 transition inline-block" title="Download PDF">
+                    <i class="fa-solid fa-download text-xs"></i>
+                  </a>
+                </td>
+              </tr>
+            {% endfor %}
+          {% else %}
+            <tr>
+              <td colspan="8" class="text-center py-12 text-slate-500">
+                <i class="fa-solid fa-folder-open text-3xl mb-2 text-slate-600"></i>
+                <p>No forensic examination records logged yet.</p>
+                <a href="{{ url_for('verify_page') }}" class="text-blue-400 hover:underline text-xs mt-1 inline-block">Execute your first image authentication scan</a>
+              </td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Client-side search & filtering of historical archive table
+  const searchInput = document.getElementById('report-search');
+  const verdictFilter = document.getElementById('verdict-filter');
+  const rows = document.querySelectorAll('.report-row');
+
+  function filterReports() {
+    const q = (searchInput?.value || '').toLowerCase();
+    const v = (verdictFilter?.value || 'ALL').toLowerCase();
+
+    rows.forEach(row => {
+      const caseId = row.getAttribute('data-case');
+      const filename = row.getAttribute('data-file');
+      const verdict = row.getAttribute('data-verdict');
+
+      const matchesSearch = caseId.includes(q) || filename.includes(q);
+      let matchesVerdict = true;
+      if (v !== 'all') {
+        matchesVerdict = verdict.includes(v);
+      }
+
+      row.style.display = (matchesSearch && matchesVerdict) ? '' : 'none';
+    });
+  }
+
+  if (searchInput) searchInput.addEventListener('input', filterReports);
+  if (verdictFilter) verdictFilter.addEventListener('change', filterReports);
+</script>
+{% endblock %}
