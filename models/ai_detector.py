@@ -43,6 +43,11 @@ class AIManipulationDetector:
 
     def __init__(self):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        if self.device.type == 'cpu':
+            try:
+                torch.set_num_threads(1)
+            except Exception:
+                pass
         self.model = SpectralPatchArtifactNet().to(self.device)
         self.weights_path = os.path.join(os.path.dirname(__file__), 'weights', 'ai_detector.pt')
         self._load_or_init()

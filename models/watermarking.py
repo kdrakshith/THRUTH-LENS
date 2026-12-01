@@ -65,6 +65,11 @@ class WatermarkModelManager:
 
     def __init__(self):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        if self.device.type == 'cpu':
+            try:
+                torch.set_num_threads(1)
+            except Exception:
+                pass
         self.payload_bits = 64
         self.alpha = 14.0 # Modulation margin
         self.encoder_net = WatermarkEncoderNet().to(self.device)
@@ -117,22 +122,29 @@ class WatermarkModelManager:
         orig_rgb = np.array(pil_image.convert('RGB'))
         orig_h, orig_w = orig_rgb.shape[:2]
 
-        # Convert to YCrCb for luminance embedding
-        yuv = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2YCrCb)
-        y = np.float32(yuv[:, :, 0])
-
         h_blocks = orig_h // 8
         w_blocks = orig_w // 8
         total_blocks = h_blocks * w_blocks
+        pairs_count = min(total_blocks // 2, 64)
 
-        # PyTorch CNN perceptual mask
-        tensor_x = torch.tensor(orig_rgb.astype(np.float32) / 255.0, device=self.device).permute(2, 0, 1).unsqueeze(0)
+        if pairs_count <= 0:
+            return Image.fromarray(orig_rgb), {'psnr_db': 99.0, 'mse': 0.0, 'max_diff': 0}
+
+        # Only process the top region needed for the 64 paired 8x8 DCT blocks.
+        # This avoids allocating huge multi-hundred-MB CNN tensors on HD/4K images.
+        last_block_idx = pairs_count * 2 - 1
+        rows_needed = min(orig_h, ((last_block_idx // w_blocks) + 1) * 8)
+
+        orig_slice = orig_rgb[:rows_needed]
+        yuv_slice = cv2.cvtColor(orig_slice, cv2.COLOR_RGB2YCrCb)
+        y = np.float32(yuv_slice[:, :, 0])
+
+        # PyTorch CNN perceptual mask on the active embedding region only
+        tensor_x = torch.tensor(orig_slice.astype(np.float32) / 255.0, device=self.device).permute(2, 0, 1).unsqueeze(0)
         with torch.no_grad():
             mask_t = self.encoder_net(tensor_x)
-            mask_np = mask_t.squeeze().cpu().numpy() # (H, W) in [0, 1]
-
-        # Embed using paired differential blocks
-        pairs_count = min(total_blocks // 2, 64)
+            mask_np = mask_t.squeeze(0).squeeze(0).cpu().numpy() # (rows_needed, W) in [0, 1]
+        del tensor_x, mask_t
 
         for k in range(pairs_count):
             b1_idx = k * 2
@@ -167,16 +179,19 @@ class WatermarkModelManager:
             y[bi1*8:(bi1+1)*8, bj1*8:(bj1+1)*8] = cv2.idct(blk1)
             y[bi2*8:(bi2+1)*8, bj2*8:(bj2+1)*8] = cv2.idct(blk2)
 
-        yuv[:, :, 0] = np.clip(y, 0, 255).astype(np.uint8)
-        watermarked_rgb = cv2.cvtColor(yuv, cv2.COLOR_YCrCb2RGB)
+        yuv_slice[:, :, 0] = np.clip(y, 0, 255).astype(np.uint8)
+        wm_slice = cv2.cvtColor(yuv_slice, cv2.COLOR_YCrCb2RGB)
+
+        watermarked_rgb = orig_rgb.copy()
+        watermarked_rgb[:rows_needed] = wm_slice
         watermarked_pil = Image.fromarray(watermarked_rgb)
 
-        # Real mathematical PSNR & MSE
-        orig_f = orig_rgb.astype(np.float32)
-        wm_f = watermarked_rgb.astype(np.float32)
-        mse = float(np.mean((orig_f - wm_f) ** 2))
+        # Real mathematical PSNR & MSE (rows >= rows_needed are unchanged, diff == 0)
+        diff_slice = orig_slice.astype(np.float32) - wm_slice.astype(np.float32)
+        sse = float(np.sum(diff_slice ** 2))
+        mse = sse / float(orig_rgb.size)
         psnr = 10 * np.log10((255.0 ** 2) / (mse + 1e-6))
-        max_diff = int(np.max(np.abs(orig_f - wm_f)))
+        max_diff = int(np.max(np.abs(diff_slice)))
 
         return watermarked_pil, {
             'psnr_db': round(float(psnr), 2),
@@ -195,13 +210,18 @@ class WatermarkModelManager:
         img_rgb = np.array(pil_image.convert('RGB'))
         h, w = img_rgb.shape[:2]
 
-        yuv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2YCrCb)
-        y = np.float32(yuv[:, :, 0])
-
         h_blocks = h // 8
         w_blocks = w // 8
         total_blocks = h_blocks * w_blocks
         pairs_count = min(total_blocks // 2, 64)
+
+        if pairs_count > 0:
+            last_block_idx = pairs_count * 2 - 1
+            rows_needed = min(h, ((last_block_idx // w_blocks) + 1) * 8)
+            yuv_slice = cv2.cvtColor(img_rgb[:rows_needed], cv2.COLOR_RGB2YCrCb)
+            y = np.float32(yuv_slice[:, :, 0])
+        else:
+            y = None
 
         extracted_bits = []
         confidences = []

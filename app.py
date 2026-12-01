@@ -1,4 +1,5 @@
 import os
+import gc
 import uuid
 import json
 from datetime import datetime
@@ -284,6 +285,7 @@ def register_image():
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         db.close()
+        gc.collect()
 
 
 @app.route('/api/verify', methods=['POST'])
@@ -777,6 +779,7 @@ def verify_image():
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         db.close()
+        gc.collect()
 
 
 @app.route('/api/download/report/<analysis_id>')

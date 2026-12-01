@@ -17,7 +17,7 @@ class ForensicService:
     """
 
     @staticmethod
-    def run_full_forensics(pil_image, cache_dir, analysis_id, filename=None):
+    def run_full_forensics(pil_image, cache_dir, analysis_id, filename=None, max_dim=1024):
         """
         Runs all forensic tests and generates visual heatmap images.
         Returns a dictionary containing all scores, indicators, and image paths.
@@ -29,21 +29,29 @@ class ForensicService:
         copymove_path = os.path.join(cache_dir, f"copymove_{analysis_id}.jpg")
         ai_path = os.path.join(cache_dir, f"ai_{analysis_id}.jpg")
 
-        # 1. Error Level Analysis (ELA)
-        ela_results = ForensicService.error_level_analysis(pil_image, ela_path)
-
-        # 2. Metadata / EXIF Analysis
+        # 2. Metadata / EXIF Analysis (must inspect original pil_image before resizing)
         metadata_results = ForensicService.analyze_metadata(pil_image, filename=filename)
 
+        # Cap working dimensions for pixel/heatmap forensic algorithms to keep RAM low on HD/4K images
+        w, h = pil_image.size
+        scale = min(1.0, float(max_dim) / max(w, h))
+        if scale < 1.0:
+            work_img = pil_image.resize((max(16, int(round(w * scale))), max(16, int(round(h * scale)))), Image.Resampling.LANCZOS)
+        else:
+            work_img = pil_image
+
+        # 1. Error Level Analysis (ELA)
+        ela_results = ForensicService.error_level_analysis(work_img, ela_path)
+
         # 3. Noise Inconsistency Analysis
-        noise_results = ForensicService.noise_analysis(pil_image, noise_path)
+        noise_results = ForensicService.noise_analysis(work_img, noise_path)
 
         # 4. Copy-Move Forgery Detection
-        copymove_results = ForensicService.copy_move_detection(pil_image, copymove_path)
+        copymove_results = ForensicService.copy_move_detection(work_img, copymove_path)
 
         # 5. AI-Based Manipulation & Artifact Detection
         ai_detector = AIManipulationDetector.get_instance()
-        ai_results = ai_detector.analyze(pil_image, ai_path)
+        ai_results = ai_detector.analyze(work_img, ai_path)
 
         # Composite Forensic Suspicion Assessment
         # (Distinguishes suspicious indicators from confirmed findings without auto-classifying)

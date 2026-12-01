@@ -11,23 +11,28 @@ class ComparisonService:
     """
 
     @staticmethod
-    def compare_images(orig_pil, query_pil, output_diff_path=None):
+    def compare_images(orig_pil, query_pil, output_diff_path=None, max_dim=1024):
         """
         Compares original and query PIL images.
-        Aligns dimensions if necessary and computes SSIM and diff heatmap.
+        Aligns dimensions if necessary, caps heavy SSIM/heatmap work to max_dim
+        to keep memory low, and computes SSIM and diff heatmap.
         """
         orig_w, orig_h = orig_pil.size
         query_w, query_h = query_pil.size
+        dimension_match = (orig_w, orig_h) == (query_w, query_h)
 
-        # If dimensions differ, resize query to original dimensions for pixel comparison
-        if (orig_w, orig_h) != (query_w, query_h):
-            query_aligned = query_pil.resize((orig_w, orig_h), Image.Resampling.LANCZOS)
-            dimension_match = False
+        # Downscale working copies to max_dim for memory-safe SSIM & diff heatmap
+        scale = min(1.0, float(max_dim) / max(orig_w, orig_h))
+        work_w = max(16, int(round(orig_w * scale)))
+        work_h = max(16, int(round(orig_h * scale)))
+
+        orig_work = orig_pil.resize((work_w, work_h), Image.Resampling.LANCZOS) if scale < 1.0 else orig_pil
+        if (work_w, work_h) != (query_w, query_h):
+            query_aligned = query_pil.resize((work_w, work_h), Image.Resampling.LANCZOS)
         else:
             query_aligned = query_pil
-            dimension_match = True
 
-        orig_np = np.array(orig_pil.convert('RGB'))
+        orig_np = np.array(orig_work.convert('RGB'))
         query_np = np.array(query_aligned.convert('RGB'))
 
         # Grayscale conversion for SSIM
@@ -44,20 +49,18 @@ class ComparisonService:
 
         # Count altered pixels (differentiating localized tampering from uniform resampling/compression)
         if not dimension_match:
-            # Resampling / downscaling creates subtle interpolation gradients across high-contrast edges.
-            # Use structural disparity (1 - ssim_diff) combined with absolute pixel diff
-            # to isolate genuine localized modifications rather than uniform downsampling interpolation.
             struct_diff = (1.0 - ssim_diff)
             altered_mask = (struct_diff > 0.42) & (diff_gray > 28)
         else:
             altered_mask = diff_gray > 18
 
         altered_pixel_count = int(np.sum(altered_mask))
-        total_pixels = orig_w * orig_h
+        total_pixels = work_w * work_h
         altered_percentage = round((altered_pixel_count / total_pixels) * 100.0, 2)
 
         # Generate Difference Heatmap
         diff_rel_path = None
+        detected_regions = []
         if output_diff_path:
             diff_dir = os.path.dirname(output_diff_path)
             if diff_dir:
@@ -77,7 +80,6 @@ class ComparisonService:
             closed_mask = cv2.morphologyEx(altered_mask.astype(np.uint8), cv2.MORPH_CLOSE, kernel)
             contours, _ = cv2.findContours(closed_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
-            detected_regions = []
             significant_contours = sorted([cnt for cnt in contours if cv2.contourArea(cnt) > 120],
                                           key=cv2.contourArea, reverse=True)[:8]
 
@@ -90,8 +92,8 @@ class ComparisonService:
                 pad = 4
                 px1 = max(0, x - pad)
                 py1 = max(0, y - pad)
-                px2 = min(orig_w - 1, x + w + pad)
-                py2 = min(orig_h - 1, y + h + pad)
+                px2 = min(work_w - 1, x + w + pad)
+                py2 = min(work_h - 1, y + h + pad)
                 pw = px2 - px1
                 ph = py2 - py1
 
@@ -107,14 +109,14 @@ class ComparisonService:
                 cv2.line(blended_diff, (px1, py2), (px1 + L, py2), color_bgr, 3)
                 cv2.line(blended_diff, (px1, py2), (px1, py2 - L), color_bgr, 3)
                 cv2.line(blended_diff, (px2, py2), (px2 - L, py2), color_bgr, 3)
-                cv2.line(blended_diff, (px2, py2), (px2 - L, py2), color_bgr, 3)
+                cv2.line(blended_diff, (px2, py2), (px2, py2 - L), color_bgr, 3)
 
                 # HUD Label Pill
                 label = f"ALTERED REGION #{idx+1}"
                 (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.38, 1)
                 lbl_y = max(lh + 5, py1 - 4)
-                cv2.rectangle(blended_diff, (px1, lbl_y - lh - 4), (min(orig_w - 1, px1 + lw + 10), lbl_y + 4), (10, 16, 32), -1)
-                cv2.rectangle(blended_diff, (px1, lbl_y - lh - 4), (min(orig_w - 1, px1 + lw + 10), lbl_y + 4), color_bgr, 1)
+                cv2.rectangle(blended_diff, (px1, lbl_y - lh - 4), (min(work_w - 1, px1 + lw + 10), lbl_y + 4), (10, 16, 32), -1)
+                cv2.rectangle(blended_diff, (px1, lbl_y - lh - 4), (min(work_w - 1, px1 + lw + 10), lbl_y + 4), color_bgr, 1)
                 cv2.putText(blended_diff, label, (px1 + 4, lbl_y - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (255, 255, 255), 1, cv2.LINE_AA)
 
                 detected_regions.append({
