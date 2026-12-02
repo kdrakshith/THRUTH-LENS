@@ -3,7 +3,7 @@ FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=7860 \
-    DB_TYPE=sqlite \
+    DB_TYPE=auto \
     FLASK_ENV=production \
     MALLOC_ARENA_MAX=2 \
     OMP_NUM_THREADS=1 \

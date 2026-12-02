@@ -112,5 +112,52 @@ class TestTruthLensAPI(unittest.TestCase):
         self.assertIn('SHA-256 mismatch', ver_data['verdict_summary'])
         print(f"[Test API] Successfully detected edited image with SHA-256 hash mismatch. Verdict: {ver_data['verdict']}")
 
+    def test_health_and_database_url_normalization(self):
+        from config import Config
+
+        # Health endpoint returns live DB status
+        health_resp = self.app.get('/health')
+        self.assertEqual(health_resp.status_code, 200)
+        health_data = json.loads(health_resp.data)
+        self.assertEqual(health_data['status'], 'ok')
+        self.assertIn('database', health_data)
+
+        # Render/Railway DATABASE_URL normalization
+        pg_uri, pg_name = Config._normalize_database_url('postgres://user:pass@host:5432/mydb')
+        self.assertEqual(pg_uri, 'postgresql+psycopg2://user:pass@host:5432/mydb')
+        self.assertEqual(pg_name, 'PostgreSQL')
+
+        pg2_uri, pg2_name = Config._normalize_database_url('postgresql://user:pass@host:5432/mydb')
+        self.assertEqual(pg2_uri, 'postgresql+psycopg2://user:pass@host:5432/mydb')
+        self.assertEqual(pg2_name, 'PostgreSQL')
+
+        my_uri, my_name = Config._normalize_database_url('mysql://user:pass@host:3306/mydb')
+        self.assertEqual(my_uri, 'mysql+pymysql://user:pass@host:3306/mydb')
+        self.assertEqual(my_name, 'MySQL')
+
+    def test_pdf_regeneration_when_report_file_missing(self):
+        import os
+        # Verify an image to create an analysis record and PDF
+        ver_resp = self.app.post('/api/verify', data={
+            'image': (io.BytesIO(self.sample_bytes), 'regen_test.png')
+        }, content_type='multipart/form-data')
+        self.assertEqual(ver_resp.status_code, 200)
+        ver_data = json.loads(ver_resp.data)
+        analysis_id = ver_data['analysis_id']
+
+        # Simulate ephemeral disk clearing the generated PDF file
+        db = get_db()
+        try:
+            rec = db.query(AnalysisRecord).filter(AnalysisRecord.analysis_id == analysis_id).first()
+            self.assertIsNotNone(rec)
+            if rec.report_path and os.path.exists(rec.report_path):
+                os.remove(rec.report_path)
+        finally:
+            db.close()
+
+        pdf_resp = self.app.get(f'/api/download/report/{analysis_id}')
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp.headers['Content-Type'], 'application/pdf')
+
 if __name__ == '__main__':
     unittest.main()

@@ -5,14 +5,14 @@ import json
 from datetime import datetime
 from flask import (
     Flask, render_template, request, jsonify,
-    send_file, redirect, url_for, flash
+    send_file, send_from_directory, redirect, url_for, flash
 )
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 from PIL import Image, PngImagePlugin
 
 from config import Config
-from database import init_db, get_db, RegisteredImage, AnalysisRecord, ACTIVE_DB_NAME
+from database import init_db, get_db, check_db_connection, RegisteredImage, AnalysisRecord, ACTIVE_DB_NAME
 from services import (
     WatermarkingService, ForensicService, 
     ComparisonService, ReportService, HashingService
@@ -85,6 +85,36 @@ init_db()
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in Config.ALLOWED_EXTENSIONS
 
+
+@app.route('/static/uploads/<path:filename>')
+def serve_uploaded_file(filename):
+    """Serve uploaded images/reports from Config.UPLOAD_FOLDER (supports DATA_DIR mounts)."""
+    return send_from_directory(Config.UPLOAD_FOLDER, filename)
+
+
+@app.route('/health', methods=['GET'])
+def health_check():
+    """Health check endpoint verifying database connectivity and record counts."""
+    db = get_db()
+    try:
+        check_db_connection()
+        reg_count = db.query(RegisteredImage).count()
+        an_count = db.query(AnalysisRecord).count()
+        return jsonify({
+            'status': 'ok',
+            'database': ACTIVE_DB_NAME,
+            'registered_images': reg_count,
+            'analysis_records': an_count
+        })
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'database': ACTIVE_DB_NAME,
+            'error': str(e)
+        }), 500
+    finally:
+        db.close()
+
 # =========================================================================
 # Web Pages (HTML Routes)
 # =========================================================================
@@ -116,6 +146,9 @@ def reports_page():
     try:
         records = db.query(AnalysisRecord).order_by(AnalysisRecord.created_at.desc()).all()
         return render_template('reports.html', active_page='reports', records=[r.to_dict() for r in records], db_name=ACTIVE_DB_NAME)
+    except Exception as e:
+        flash(f"Database error loading reports: {e}", "error")
+        return render_template('reports.html', active_page='reports', records=[], db_name=ACTIVE_DB_NAME)
     finally:
         db.close()
 
@@ -144,10 +177,16 @@ def get_dashboard_stats():
         total_registered = db.query(RegisteredImage).count()
         total_analysed = db.query(AnalysisRecord).count()
         
-        # Count verdicts
-        all_analyses = db.query(AnalysisRecord).all()
-        manipulated_count = sum(1 for a in all_analyses if any(k in a.verdict for k in ['MODIFIED', 'TAMPERED', 'SUSPICIOUS']))
-        verified_clean_count = sum(1 for a in all_analyses if any(k in a.verdict for k in ['AUTHENTIC', 'CLEAN', 'COMPRESSED']))
+        # Count verdicts without loading full findings_json blobs into memory
+        verdict_rows = db.query(AnalysisRecord.verdict).all()
+        manipulated_count = sum(
+            1 for (v,) in verdict_rows
+            if v and any(k in v for k in ['MODIFIED', 'TAMPERED', 'SUSPICIOUS'])
+        )
+        verified_clean_count = sum(
+            1 for (v,) in verdict_rows
+            if v and any(k in v for k in ['AUTHENTIC', 'CLEAN', 'COMPRESSED'])
+        )
         
         recent = db.query(AnalysisRecord).order_by(AnalysisRecord.created_at.desc()).limit(7).all()
 
@@ -182,6 +221,8 @@ def list_registered_images():
                 'registered_at': r.registered_at.strftime('%Y-%m-%d %H:%M') if r.registered_at else ''
             } for r in records]
         })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         db.close()
 
@@ -369,19 +410,25 @@ def verify_image():
         comparison_res = None
         diff_heatmap_rel = None
         if registered_record:
-            # Prefer original image path
-            orig_pil = Image.open(registered_record.original_path)
-            diff_path = os.path.join(Config.FORENSIC_CACHE_FOLDER, f"diff_{analysis_id}.jpg")
-            comparison_res = ComparisonService.compare_images(orig_pil, pil_image, diff_path)
-            diff_heatmap_rel = f"/static/uploads/forensic_cache/diff_{analysis_id}.jpg"
+            source_path = None
+            if registered_record.original_path and os.path.exists(registered_record.original_path):
+                source_path = registered_record.original_path
+            elif registered_record.watermarked_path and os.path.exists(registered_record.watermarked_path):
+                source_path = registered_record.watermarked_path
 
-            # Avoid false positive matching when image has almost no similarity and not explicit target or exact hash
-            if match_type not in ['TARGET_SPECIFIED', 'EXACT_HASH', 'ATTACHED_METADATA_MATCH'] and comparison_res['ssim'] < 0.35:
-                registered_record = None
-                match_type = 'UNREGISTERED'
-                sha256_match = False
-                comparison_res = None
-                diff_heatmap_rel = None
+            if source_path:
+                orig_pil = Image.open(source_path)
+                diff_path = os.path.join(Config.FORENSIC_CACHE_FOLDER, f"diff_{analysis_id}.jpg")
+                comparison_res = ComparisonService.compare_images(orig_pil, pil_image, diff_path)
+                diff_heatmap_rel = f"/static/uploads/forensic_cache/diff_{analysis_id}.jpg"
+
+                # Avoid false positive matching when image has almost no similarity and not explicit target or exact hash
+                if match_type not in ['TARGET_SPECIFIED', 'EXACT_HASH', 'ATTACHED_METADATA_MATCH'] and comparison_res['ssim'] < 0.35:
+                    registered_record = None
+                    match_type = 'UNREGISTERED'
+                    sha256_match = False
+                    comparison_res = None
+                    diff_heatmap_rel = None
 
         # 6. Multi-Modal Forensic Analysis Suite
         forensic_res = ForensicService.run_full_forensics(
@@ -434,6 +481,31 @@ def verify_image():
                     f"Visual structure confirmed (SSIM {ssim_score:.3f}). Embedded watermark is intact. "
                     f"Cryptographic SHA-256 hash has drifted from vault master due to {plat} transit/recompression without localized manipulation."
                 )
+            elif comparison_res is None:
+                if wm_res['watermark_detected'] and not forensic_res['suspicious_flags'] and forensic_res['overall_forensic_risk'] < 45.0:
+                    verdict = "SLIGHTLY_COMPRESSED_ORIGINAL"
+                    verdict_badge = "info"
+                    confidence_rating = "Moderate"
+                    verdict_summary = (
+                        f"Matched to registered record {registered_record.image_id} with intact embedded watermark and clean forensic signals. "
+                        "Original master image file is unavailable on local server disk for pixel-by-pixel SSIM comparison."
+                    )
+                elif forensic_res['copymove']['copymove_detected'] or forensic_res['ai']['is_suspicious'] or forensic_res['overall_forensic_risk'] >= 55.0:
+                    verdict = "TAMPERED_REGISTERED"
+                    verdict_badge = "danger"
+                    confidence_rating = "Moderate"
+                    verdict_summary = (
+                        f"Matched to registered record {registered_record.image_id}, SHA-256 differs from vault record, "
+                        f"and forensic analysis flagged anomalies: {', '.join(forensic_res['suspicious_flags']) or 'high forensic risk'}."
+                    )
+                else:
+                    verdict = "INCONCLUSIVE_REGISTERED_COMPARISON"
+                    verdict_badge = "warning"
+                    confidence_rating = "Low"
+                    verdict_summary = (
+                        f"Matched to registered record {registered_record.image_id}, but SHA-256 differs and the original master file "
+                        "is unavailable on local server disk for pixel-level comparison."
+                    )
             else:
                 # Registered image but significant changes or hash alteration detected
                 verdict = "TAMPERED_REGISTERED"
@@ -784,14 +856,20 @@ def verify_image():
 
 @app.route('/api/download/report/<analysis_id>')
 def download_pdf_report(analysis_id):
-    """Downloads the generated forensic PDF dossier."""
+    """Downloads the generated forensic PDF dossier (regenerating from DB if ephemeral disk cleared)."""
     db = get_db()
     try:
         rec = db.query(AnalysisRecord).filter(AnalysisRecord.analysis_id == analysis_id).first()
-        if not rec or not rec.report_path or not os.path.exists(rec.report_path):
-            return jsonify({'success': False, 'error': 'PDF Report file not found'}), 404
+        if not rec:
+            return jsonify({'success': False, 'error': 'PDF Report record not found'}), 404
+        report_path = rec.report_path
+        if not report_path or not os.path.exists(report_path):
+            report_path = os.path.join(Config.REPORTS_FOLDER, f"Forensic_Report_{analysis_id}.pdf")
+            ReportService.generate_pdf_report(rec.to_dict(), report_path)
+            rec.report_path = report_path
+            db.commit()
         return send_file(
-            rec.report_path,
+            report_path,
             as_attachment=True,
             download_name=f"TruthLens_Report_{analysis_id}.pdf",
             mimetype='application/pdf'

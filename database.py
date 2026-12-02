@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import json
 from sqlalchemy import (
     create_engine, Column, Integer, String, Text, BigInteger, 
-    DateTime, Boolean, Float, ForeignKey, inspect
+    DateTime, Boolean, Float, ForeignKey, inspect, event, text
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 from config import Config
@@ -12,13 +12,29 @@ def get_utc_now():
 
 # Get database connection URL and active driver
 DB_URI, ACTIVE_DB_NAME = Config.get_database_uri()
+IS_SQLITE = DB_URI.startswith("sqlite")
 
 # Engine and session creation
-engine = create_engine(
-    DB_URI,
-    echo=False,
-    connect_args={"check_same_thread": False} if "sqlite" in DB_URI else {}
-)
+engine_kwargs = {
+    "echo": False,
+}
+if IS_SQLITE:
+    engine_kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+else:
+    engine_kwargs["pool_pre_ping"] = True
+    engine_kwargs["pool_recycle"] = 300
+
+engine = create_engine(DB_URI, **engine_kwargs)
+
+if IS_SQLITE:
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL;")
+        cursor.execute("PRAGMA synchronous=NORMAL;")
+        cursor.execute("PRAGMA foreign_keys=ON;")
+        cursor.close()
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -160,6 +176,8 @@ def init_db():
 
 def _ensure_hash_columns():
     """Ensure required cryptographic and perceptual hash columns exist in tables."""
+    dialect_name = engine.dialect.name
+    bool_default = 'FALSE' if dialect_name == 'postgresql' else '0'
     required_columns = {
         'registered_images': {
             'sha256_hash': 'VARCHAR(64)',
@@ -170,21 +188,31 @@ def _ensure_hash_columns():
         'analysis_records': {
             'query_sha256': 'VARCHAR(64)',
             'query_phash': 'VARCHAR(64)',
-            'sha256_match': 'BOOLEAN DEFAULT 0',
+            'sha256_match': f'BOOLEAN DEFAULT {bool_default}',
             'phash_similarity': 'FLOAT DEFAULT 0.0',
         }
     }
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
+    preparer = engine.dialect.identifier_preparer
     with engine.begin() as connection:
         for table, columns in required_columns.items():
             if table not in existing_tables:
                 continue
             table_inspector = inspect(connection)
             existing_cols = {c['name'] for c in table_inspector.get_columns(table)}
+            quoted_table = preparer.quote(table)
             for col_name, col_type in columns.items():
                 if col_name not in existing_cols:
-                    connection.exec_driver_sql(f'ALTER TABLE `{table}` ADD COLUMN `{col_name}` {col_type}')
+                    quoted_col = preparer.quote(col_name)
+                    connection.exec_driver_sql(f'ALTER TABLE {quoted_table} ADD COLUMN {quoted_col} {col_type}')
+
+
+def check_db_connection():
+    """Verify live database connectivity for health checks."""
+    with engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+    return True
 
 
 def get_db():

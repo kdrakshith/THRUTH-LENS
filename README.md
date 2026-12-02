@@ -133,8 +133,10 @@ python -m unittest discover tests
 
 ### Option B: Render / Railway (Docker Web Service)
 1. Connect your GitHub repository (`kdrakshith/THRUTH-LENS`) as a **Docker** (or Python `Procfile`) Web Service.
-2. Set environment variables (`SECRET_KEY`, `SECRET_SALT`, `DB_TYPE=sqlite` or MySQL credentials).
-3. Deploy to get a public `https://...` URL.
+2. **Configure Persistent Database (Required so records don't reset on restart):**
+   - **Recommended:** Attach a PostgreSQL or MySQL database (e.g., Render PostgreSQL, Railway PostgreSQL/MySQL, Neon, or Supabase) and set `DATABASE_URL` in your service's **Environment Variables** (`DB_TYPE=auto` is already set).
+   - **Alternative (SQLite + Persistent Disk):** Attach a Render Persistent Disk or Railway Volume (e.g., mounted at `/data`) and set `DATA_DIR=/data`.
+3. Set `SECRET_KEY` and `SECRET_SALT`, then deploy to get a public `https://...` URL.
 
 ---
 
