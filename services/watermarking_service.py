@@ -97,7 +97,8 @@ class WatermarkingService:
                     best_accuracy = acc
                     best_match_record = rec
 
-            if best_match_record and best_accuracy >= 62.0:
+            # Statistically robust blind-scan threshold (48/64 = 75.0% bits has p < 3.3e-5 per record)
+            if best_match_record and best_accuracy >= 75.0:
                 ber = 1.0 - (best_accuracy / 100.0)
                 is_intact = best_accuracy >= 80.0
                 return {

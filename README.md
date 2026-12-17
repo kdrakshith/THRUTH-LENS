@@ -1,6 +1,5 @@
 ---
 title: TruthLens
-emoji: 🔍
 colorFrom: blue
 colorTo: indigo
 sdk: docker

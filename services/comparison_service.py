@@ -1,7 +1,7 @@
 import os
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 from skimage.metrics import structural_similarity as compare_ssim
 
 class ComparisonService:
@@ -14,9 +14,11 @@ class ComparisonService:
     def compare_images(orig_pil, query_pil, output_diff_path=None, max_dim=1024):
         """
         Compares original and query PIL images.
-        Aligns dimensions if necessary, caps heavy SSIM/heatmap work to max_dim
-        to keep memory low, and computes SSIM and diff heatmap.
+        Normalizes EXIF orientation, aligns dimensions if necessary, caps heavy SSIM/heatmap
+        work to max_dim to keep memory low, and computes SSIM and diff heatmap.
         """
+        orig_pil = ImageOps.exif_transpose(orig_pil)
+        query_pil = ImageOps.exif_transpose(query_pil)
         orig_w, orig_h = orig_pil.size
         query_w, query_h = query_pil.size
         dimension_match = (orig_w, orig_h) == (query_w, query_h)

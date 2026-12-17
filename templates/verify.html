@@ -365,9 +365,13 @@
               </div>
             </div>
           </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800 text-slate-400">
+            <span><b>How to read:</b> Dark/low glow = uniform compression &bull; Bright patches + <span class="text-amber-300 font-semibold">Gold Boxes</span> = localized compression mismatch (edited/spliced part)</span>
+          </div>
           <div class="flex items-center justify-center max-h-[460px]">
             <img id="ela-visual-img" src="" alt="ELA Visualization" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
           </div>
+          <div id="ela-regions-summary" class="flex flex-wrap gap-1.5 justify-center text-[11px]"></div>
           <p id="ela-explanation" class="text-xs text-slate-400 italic text-center"></p>
         </div>
 
@@ -385,9 +389,13 @@
               </div>
             </div>
           </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800 text-slate-400">
+            <span><b>How to read:</b> Black/purple = uniform sensor noise &bull; Bright orange/yellow inside <span class="text-amber-300 font-semibold">Gold Boxes</span> = foreign sensor noise / selective blur or splice</span>
+          </div>
           <div class="flex items-center justify-center max-h-[460px]">
             <img id="noise-visual-img" src="" alt="Noise Heatmap" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
           </div>
+          <div id="noise-regions-summary" class="flex flex-wrap gap-1.5 justify-center text-[11px]"></div>
           <p id="noise-explanation" class="text-xs text-slate-400 italic text-center"></p>
         </div>
 
@@ -405,36 +413,53 @@
               </div>
             </div>
           </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800 text-slate-400">
+            <span><b>How to read:</b> <span class="text-rose-400 font-semibold">Red Box</span> = Cloned Source &bull; <span class="text-cyan-400 font-semibold">Cyan Box</span> = Pasted Target &bull; Yellow lines connect identical cloned keypoints</span>
+          </div>
           <div class="flex items-center justify-center max-h-[460px]">
             <img id="copymove-visual-img" src="" alt="Copy-Move Annotations" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
           </div>
+          <div id="copymove-regions-summary" class="flex flex-wrap gap-1.5 justify-center text-[11px]"></div>
           <p id="copymove-explanation" class="text-xs text-slate-400 italic text-center"></p>
         </div>
 
         <!-- Tab 4: AI & Spectral -->
         <div id="tab-ai" class="forensic-tab-pane hidden space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <span class="text-slate-300"><b>AI Splicing &amp; Spectral Analysis:</b> Evaluates 2D FFT frequency roll-off and neural micro-texture inconsistencies.</span>
+            <span class="text-slate-300"><b>AI Splicing &amp; Spectral Analysis:</b> Evaluates 2D FFT spectral roll-off, latent chrominance micro-textures, and neural patch consistency.</span>
             <div class="text-right font-mono flex items-center justify-end space-x-2">
               <span id="ai-marked-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                 <i class="fa-solid fa-crosshairs mr-1"></i> <span id="ai-marked-text">0 Anomalies Marked</span>
               </span>
               <div>
-                <span class="text-slate-400">Neural Anomaly:</span>
+                <span class="text-slate-400">Pixel Spectral Anomaly:</span>
                 <span id="ai-score" class="font-bold text-emerald-400 ml-1">0/100</span>
               </div>
             </div>
           </div>
-          <div class="flex items-center justify-between text-[11px] bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800 text-slate-400">
-            <span><b>Diagnostic Scale:</b></span>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800 text-slate-400">
+            <span><b>How to read:</b> Unshaded areas = natural spectrum &bull; Red/Orange glow + <span class="text-amber-300 font-semibold">Gold Boxes</span> = AI-generated or inpainted zone</span>
             <span class="flex items-center space-x-3">
-              <span class="text-emerald-400"><i class="fa-solid fa-circle text-[8px] mr-1"></i>0 &ndash; 50: Normal Baseline (Clean)</span>
-              <span class="text-rose-400"><i class="fa-solid fa-circle text-[8px] mr-1"></i>50 &ndash; 100: Suspicious Anomaly</span>
+              <span class="text-emerald-400"><i class="fa-solid fa-circle text-[8px] mr-1"></i>&lt;50: Clean</span>
+              <span class="text-rose-400"><i class="fa-solid fa-circle text-[8px] mr-1"></i>&ge;50: AI Anomaly</span>
             </span>
+          </div>
+          <div id="ai-provenance-banner" class="hidden p-3 rounded-xl bg-amber-950/40 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div class="space-y-0.5">
+              <div class="font-semibold text-amber-300 flex items-center space-x-1.5">
+                <i class="fa-solid fa-circle-info text-amber-400"></i>
+                <span id="ai-provenance-title">Pixel Spectrum Uniform — AI Detected Separately in Metadata</span>
+              </div>
+              <p id="ai-provenance-desc" class="text-[11px] text-slate-300 leading-relaxed"></p>
+            </div>
+            <button type="button" id="ai-jump-exif-btn" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-semibold text-[11px] transition">
+              View EXIF / XMP Proof &rarr;
+            </button>
           </div>
           <div class="flex items-center justify-center max-h-[460px]">
             <img id="ai-visual-img" src="" alt="AI Anomaly Map" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
           </div>
+          <div id="ai-regions-summary" class="flex flex-wrap gap-1.5 justify-center text-[11px]"></div>
           <p id="ai-explanation" class="text-xs text-slate-400 italic text-center"></p>
         </div>
 
@@ -490,5 +515,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/image_handoff.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/verify.js') }}?v=2.5.0"></script>
+<script src="{{ url_for('static', filename='js/verify.js') }}?v=2.9.2"></script>
 {% endblock %}

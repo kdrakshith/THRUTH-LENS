@@ -122,6 +122,7 @@
         <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
           <img id="f-ela-img" src="" alt="ELA" class="max-h-64 object-contain forensic-inspectable">
         </div>
+        <div id="f-ela-regions-summary" class="flex flex-wrap gap-1 text-[10px]"></div>
         <p id="f-ela-desc" class="text-xs text-slate-400"></p>
       </div>
 
@@ -144,6 +145,7 @@
         <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
           <img id="f-noise-img" src="" alt="Noise Heatmap" class="max-h-64 object-contain forensic-inspectable">
         </div>
+        <div id="f-noise-regions-summary" class="flex flex-wrap gap-1 text-[10px]"></div>
         <p id="f-noise-desc" class="text-xs text-slate-400"></p>
       </div>
 
@@ -166,6 +168,7 @@
         <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
           <img id="f-copymove-img" src="" alt="Copy-Move" class="max-h-64 object-contain forensic-inspectable">
         </div>
+        <div id="f-copymove-regions-summary" class="flex flex-wrap gap-1 text-[10px]"></div>
         <p id="f-copymove-desc" class="text-xs text-slate-400"></p>
       </div>
 
@@ -192,9 +195,53 @@
         <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950/70 h-64 flex items-center justify-center">
           <img id="f-ai-img" src="" alt="AI Heatmap" class="max-h-64 object-contain forensic-inspectable">
         </div>
+        <div id="f-ai-regions-summary" class="flex flex-wrap gap-1 text-[10px]"></div>
         <p id="f-ai-desc" class="text-xs text-slate-400"></p>
       </div>
 
+    </div>
+
+    <!-- Panel 5: Metadata & EXIF Provenance -->
+    <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <h3 class="text-xs font-bold text-white flex items-center space-x-2">
+          <i class="fa-solid fa-camera text-blue-400"></i>
+          <span>Metadata &amp; EXIF Provenance Inspection</span>
+        </h3>
+        <span id="f-exif-software-flag" class="px-2 py-0.5 rounded text-[10px] font-semibold"></span>
+      </div>
+
+      <div id="f-exif-transit-banner" class="hidden p-3 rounded-xl bg-blue-950/70 border border-blue-800/80 space-y-1">
+        <div class="flex items-center space-x-2 text-xs font-semibold text-blue-300">
+          <i class="fa-solid fa-paper-plane text-blue-400"></i>
+          <span id="f-exif-transit-title">Messaging / Social Media Transit Detected</span>
+        </div>
+        <p id="f-exif-transit-desc" class="text-[11px] text-slate-300 leading-relaxed"></p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+          <span class="text-slate-400 text-[11px]">Camera Device:</span>
+          <p id="f-exif-camera" class="font-semibold text-slate-200">Not Specified</p>
+        </div>
+        <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+          <span class="text-slate-400 text-[11px]">Capture Timestamp:</span>
+          <p id="f-exif-timestamp" class="font-semibold text-slate-200">Not Available</p>
+        </div>
+        <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+          <span class="text-slate-400 text-[11px]">Software / Editing Tool:</span>
+          <p id="f-exif-software" class="font-semibold text-slate-200">None detected</p>
+        </div>
+        <div class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1">
+          <span class="text-slate-400 text-[11px]">Timestamp Discrepancy:</span>
+          <p id="f-exif-time-mismatch" class="font-semibold text-slate-200">Normal</p>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <span class="text-[11px] text-slate-400">Extracted EXIF / XMP / Container Tags:</span>
+        <pre id="f-exif-raw-tags" class="p-3 rounded-lg bg-slate-900 text-[10px] font-mono text-slate-300 max-h-48 overflow-y-auto border border-slate-800"></pre>
+      </div>
     </div>
 
   </div>
@@ -204,5 +251,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/image_handoff.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/forensic.js') }}?v=2.4.5"></script>
+<script src="{{ url_for('static', filename='js/forensic.js') }}?v=2.7.0"></script>
 {% endblock %}

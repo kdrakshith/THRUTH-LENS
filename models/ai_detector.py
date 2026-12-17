@@ -135,11 +135,13 @@ class AIManipulationDetector:
                 local_pwr_grid[by, bx] = lhf
 
         lhf_max = max(local_hfs)
-        lhf_mean = np.mean(local_hfs)
-        lhf_ratio = lhf_max / (lhf_mean + 1e-6)
+        lhf_mean = float(np.mean(local_hfs))
+        # Floor the denominator on smooth webcam/wall scenes so dark hair or clothing
+        # over a quiet background does not blow up the local/mean ratio.
+        lhf_ratio = lhf_max / max(lhf_mean, 0.004)
 
         local_spectral = 0.0
-        if lhf_max > 0.18 or lhf_ratio > 8.5:
+        if lhf_max > 0.18 or (lhf_max >= 0.045 and lhf_ratio > 8.5):
             score_val = min(100.0, max(0.0, (lhf_max - 0.14) / 0.25 * 100.0))
             ratio_val = min(100.0, max(0.0, (lhf_ratio - 7.0) / 10.0 * 100.0))
             local_spectral = max(score_val, ratio_val)
@@ -147,49 +149,56 @@ class AIManipulationDetector:
         spectral_anomaly = max(global_spectral, local_spectral)
 
         # -------------------------------------------------------------
-        # 2. Local Inpainting & Residual Disparity Analysis (Native / High Res)
+        # 2. Native-Resolution Chrominance/Luminance VAE Micro-Texture Analysis
         # -------------------------------------------------------------
-        # Evaluate localized sensor noise and edge gradient disparity
-        # to detect spliced elements or AI-inpainted additions.
-        orig_gray = cv2.cvtColor(np.array(pil_image.convert('RGB')), cv2.COLOR_RGB2GRAY)
-        orig_med = cv2.medianBlur(orig_gray, 3)
-        noise_res = cv2.absdiff(orig_gray, orig_med).astype(np.float32)
-        gx = cv2.Sobel(orig_gray, cv2.CV_32F, 1, 0, ksize=3)
-        gy = cv2.Sobel(orig_gray, cv2.CV_32F, 0, 1, ksize=3)
-        grad_mag = np.sqrt(gx**2 + gy**2)
+        # Real cameras store fine detail primarily in luminance (Y) with subsampled chrominance (Cr, Cb).
+        # Generative diffusion/VAE decoders synthesize RGB directly from latent space, elevating
+        # high-frequency Cr/Cb micro-texture energy relative to Y across synthetic/inpainted areas.
+        native_rgb = np.array(pil_image.convert('RGB'))
+        native_gray = cv2.cvtColor(native_rgb, cv2.COLOR_RGB2GRAY)
+        same_px = float(np.mean(np.all(native_rgb[:, 1:] == native_rgb[:, :-1], axis=-1)))
 
-        ibs = 32
-        ist = 16
-        iny = (h - ibs) // ist + 1
-        inx = (w - ibs) // ist + 1
-        
-        inpaint_noise_score = 0.0
-        inpaint_heat_grid = np.zeros((iny, inx), dtype=np.float32)
-        
-        if iny >= 4 and inx >= 4:
-            noise_grid = np.zeros((iny, inx), dtype=np.float32)
-            grad_grid = np.zeros((iny, inx), dtype=np.float32)
-            for iy in range(iny):
-                for ix in range(inx):
-                    yp = iy * ist; xp = ix * ist
-                    noise_grid[iy, ix] = float(np.var(noise_res[yp:yp+ibs, xp:xp+ibs]))
-                    grad_grid[iy, ix] = float(np.mean(grad_mag[yp:yp+ibs, xp:xp+ibs]))
+        zero_blocks, total_blocks = 0, 0
+        for by in range(0, h - 16, 16):
+            for bx in range(0, w - 16, 16):
+                total_blocks += 1
+                if float(np.var(native_gray[by:by+16, bx:bx+16])) < 0.25:
+                    zero_blocks += 1
+        zero_frac = zero_blocks / max(1, total_blocks)
 
-            flat_mask = (grad_grid < 45.0)
-            flat_noise = noise_grid[flat_mask]
-            if len(flat_noise) >= 10:
-                p90 = float(np.percentile(flat_noise, 90))
-                p10 = float(np.percentile(flat_noise, 10))
-                max_flat = float(np.max(flat_noise))
-                noise_disp = p90 / (p10 + 0.5)
+        ycrcb = cv2.cvtColor(native_rgb, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        y_hp = cv2.absdiff(ycrcb[:, :, 0], cv2.GaussianBlur(ycrcb[:, :, 0], (5, 5), 1.0))
+        cr_hp = cv2.absdiff(ycrcb[:, :, 1], cv2.GaussianBlur(ycrcb[:, :, 1], (5, 5), 1.0))
+        cb_hp = cv2.absdiff(ycrcb[:, :, 2], cv2.GaussianBlur(ycrcb[:, :, 2], (5, 5), 1.0))
 
-                if noise_disp >= 4.5 and max_flat >= 35.0:
-                    inpaint_noise_score = min(100.0, max(60.0, (noise_disp - 3.5) / 5.0 * 100.0))
-                    thresh_blk = max(35.0, (p10 + 0.5) * 3.5)
-                    for iy in range(iny):
-                        for ix in range(inx):
-                            if flat_mask[iy, ix] and noise_grid[iy, ix] >= thresh_blk:
-                                inpaint_heat_grid[iy, ix] = min(1.0, noise_grid[iy, ix] / (max_flat + 1e-4))
+        cbs, cst = 48, 24
+        cny = max(1, (h - cbs) // cst + 1)
+        cnx = max(1, (w - cbs) // cst + 1)
+        chroma_grid = np.zeros((cny, cnx), dtype=np.float32)
+        chroma_excess_grid = np.zeros((cny, cnx), dtype=np.float32)
+        chroma_vals = []
+        for iy in range(cny):
+            for ix in range(cnx):
+                yy, xx = min(iy * cst, max(0, h - cbs)), min(ix * cst, max(0, w - cbs))
+                ye = float(np.mean(y_hp[yy:yy+cbs, xx:xx+cbs])) + 0.15
+                ce = float(np.mean(cr_hp[yy:yy+cbs, xx:xx+cbs]) + np.mean(cb_hp[yy:yy+cbs, xx:xx+cbs])) * 0.5
+                if ye > 0.35 or ce > 0.20:
+                    ratio_c = ce / ye
+                    chroma_grid[iy, ix] = ratio_c
+                    chroma_excess_grid[iy, ix] = max(0.0, ce - 0.15 * ye)
+                    chroma_vals.append(ratio_c)
+
+        chroma_spectral = 0.0
+        if len(chroma_vals) >= 10 and zero_frac < 0.30 and same_px < 0.30:
+            ca = np.array(chroma_vals)
+            cp50 = float(np.percentile(ca, 50))
+            cp90 = float(np.percentile(ca, 90))
+            s_p50 = (cp50 - 0.25) / 0.15 * 100.0
+            s_p90 = (cp90 - 0.38) / 0.20 * 100.0
+            raw_chroma = min(100.0, max(0.0, 0.5 * s_p50 + 0.5 * s_p90))
+            if cp50 < 0.315:
+                raw_chroma = min(raw_chroma, 45.0)
+            chroma_spectral = raw_chroma
 
         # -------------------------------------------------------------
         # 3. Neural High-Pass Patch & Micro-Texture Evaluation
@@ -208,19 +217,22 @@ class AIManipulationDetector:
 
         # Check metadata signatures (Photoshop / Generative editing markers)
         has_ps_meta = pil_image.info.get('photoshop') is not None
-        ps_boost = 25.0 if (has_ps_meta and (spectral_anomaly > 15.0 or inpaint_noise_score > 15.0)) else 0.0
+        ps_boost = 25.0 if (has_ps_meta and max(spectral_anomaly, chroma_spectral) > 15.0) else 0.0
 
         # -------------------------------------------------------------
-        # 4. Robust Forensic Aggregation
+        # 4. Robust Forensic Aggregation (Spectral, Latent Chroma & Neural Patch)
         # -------------------------------------------------------------
-        candidate_scores = [global_spectral, local_spectral, inpaint_noise_score, patch_anomaly]
+        spectral_anomaly = max(spectral_anomaly, chroma_spectral)
+        candidate_scores = [global_spectral, local_spectral, chroma_spectral, patch_anomaly]
         best_candidate = float(max(candidate_scores))
         composite_score = float(min(100.0, round(max(5.0, best_candidate + ps_boost), 1)))
         is_suspicious = bool(composite_score >= 50.0)
 
         # Construct explainable forensic description
-        if inpaint_noise_score >= 50.0:
-            explanation = f"Localized AI inpainting / spliced element detected (Score: {composite_score:.1f}/100): High noise residual disparity and neural micro-texture dissonance across object boundaries."
+        if chroma_spectral >= 50.0 and local_spectral >= 50.0:
+            explanation = f"AI-generated / generative-inpainted regions detected (Score: {composite_score:.1f}/100): Elevated latent chrominance micro-texture and high-frequency spectral divergence."
+        elif chroma_spectral >= 50.0:
+            explanation = f"Synthetic AI / VAE micro-texture signature detected (Score: {composite_score:.1f}/100): Abnormal chrominance-to-luminance high-frequency energy characteristic of generative AI."
         elif spectral_anomaly >= 60.0 and patch_anomaly >= 60.0:
             explanation = "Definitive AI manipulation detected: Strong high-frequency spectral roll-off anomalies and localized patch micro-texture discrepancies."
         elif local_spectral >= 50.0:
@@ -238,17 +250,31 @@ class AIManipulationDetector:
         heatmap_rel_path = None
         detected_regions = []
         if output_heatmap_path:
-            orig_bgr = cv2.cvtColor(np.array(pil_image.convert('RGB')), cv2.COLOR_RGB2BGR)
+            orig_bgr = cv2.cvtColor(native_rgb, cv2.COLOR_RGB2BGR)
             
             if is_suspicious:
-                # Anomalous image: Combine neural patch map, localized spectral grid and inpainting heat grid
-                local_norm = np.clip((local_pwr_grid - 0.15) / 0.35, 0.0, 1.0)
-                local_resized = cv2.resize(local_norm, (w, h), interpolation=cv2.INTER_CUBIC)
+                # Normalize each active domain relative to its detected anomaly scale
+                heat_layers = []
+                if chroma_spectral >= 50.0:
+                    c_thr = max(0.45, float(np.percentile(chroma_grid, 84)))
+                    c_norm = np.clip((chroma_grid - (c_thr - 0.12)) / 0.24, 0.0, 1.0)
+                    ex_thr = max(0.18, float(np.percentile(chroma_excess_grid, 78)))
+                    ex_norm = np.clip((chroma_excess_grid - (ex_thr - 0.06)) / max(ex_thr, 0.16), 0.0, 1.0)
+                    c_combined = np.maximum(ex_norm, 0.70 * c_norm)
+                    heat_layers.append(cv2.resize(c_combined, (w, h), interpolation=cv2.INTER_CUBIC))
+                if local_spectral >= 50.0 or global_spectral >= 50.0:
+                    l_med = float(np.median(local_pwr_grid))
+                    l_max = float(np.max(local_pwr_grid))
+                    l_base = max(l_med * 3.0, 0.01)
+                    l_norm = np.clip((local_pwr_grid - l_base) / max(l_max - l_base, 0.04), 0.0, 1.0)
+                    heat_layers.append(cv2.resize(l_norm, (w, h), interpolation=cv2.INTER_CUBIC))
                 patch_norm = np.clip((patch_map - 0.50) / 0.30, 0.0, 1.0)
-                patch_resized = cv2.resize(patch_norm, (w, h), interpolation=cv2.INTER_CUBIC)
-                inpaint_resized = cv2.resize(inpaint_heat_grid, (w, h), interpolation=cv2.INTER_CUBIC)
-                
-                combined_heat = np.maximum(local_resized, np.maximum(patch_resized, inpaint_resized))
+                heat_layers.append(cv2.resize(patch_norm, (w, h), interpolation=cv2.INTER_CUBIC))
+
+                combined_heat = heat_layers[0]
+                for layer in heat_layers[1:]:
+                    combined_heat = np.maximum(combined_heat, layer)
+                combined_heat = np.clip(combined_heat, 0.0, 1.0)
                 
                 heat_uint8 = np.uint8(255 * combined_heat)
                 color_heat = cv2.applyColorMap(heat_uint8, cv2.COLORMAP_JET)
@@ -257,15 +283,18 @@ class AIManipulationDetector:
                 alpha_mask = np.clip((combined_heat - 0.25) / 0.40, 0.0, 0.75)[:, :, np.newaxis]
                 blended = (orig_bgr * (1.0 - alpha_mask) + color_heat * alpha_mask).astype(np.uint8)
 
-                # Segment anomalous patches and draw HUD bounding markings
-                heat_thresh = (combined_heat > 0.25).astype(np.uint8) * 255
-                kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (35, 35))
-                closed_mask = cv2.morphologyEx(heat_thresh, cv2.MORPH_CLOSE, kernel)
-                closed_mask = cv2.dilate(closed_mask, np.ones((11, 11), np.uint8), iterations=1)
-
-                contours, _ = cv2.findContours(closed_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                sorted_contours = sorted([cnt for cnt in contours if cv2.contourArea(cnt) > 800], 
-                                         key=cv2.contourArea, reverse=True)[:5]
+                # Segment localized high-intensity hotspot peaks into tight bounding boxes
+                kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21))
+                sorted_contours = []
+                for peak_thr in (0.52, 0.38, 0.25):
+                    heat_thresh = (combined_heat > peak_thr).astype(np.uint8) * 255
+                    closed_mask = cv2.morphologyEx(heat_thresh, cv2.MORPH_CLOSE, kernel)
+                    closed_mask = cv2.dilate(closed_mask, np.ones((5, 5), np.uint8), iterations=1)
+                    contours, _ = cv2.findContours(closed_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                    sorted_contours = sorted([cnt for cnt in contours if cv2.contourArea(cnt) > 600],
+                                             key=cv2.contourArea, reverse=True)[:5]
+                    if sorted_contours:
+                        break
 
                 color_bgr = (0, 215, 255) # Bright Neon Gold / Amber in BGR
 

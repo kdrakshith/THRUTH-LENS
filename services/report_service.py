@@ -259,8 +259,13 @@ class ReportService:
         # -------------------------------------------------------------
         story.append(Paragraph("3. Metadata & Software Provenance Findings", h2_style))
         meta = findings.get('metadata', {})
+        camera_text = meta.get('camera_display') or (
+            meta.get('camera_make', 'N/A')
+            if meta.get('camera_model') == meta.get('camera_make')
+            else f"{meta.get('camera_make', 'N/A')} {meta.get('camera_model', '')}".strip()
+        )
         meta_table_data = [
-            [Paragraph("<b>Camera Make & Model</b>", body_style), Paragraph(f"{meta.get('camera_make', 'N/A')} {meta.get('camera_model', '')}", body_style)],
+            [Paragraph("<b>Camera Make & Model</b>", body_style), Paragraph(camera_text, body_style)],
             [Paragraph("<b>Capture Timestamp</b>", body_style), Paragraph(str(meta.get('date_time', 'N/A')), body_style)],
             [Paragraph("<b>Software Signatures</b>", body_style), Paragraph(
                 f"<font color='#dc2626'><b>{meta.get('software_name')} (Editing Application Detected)</b></font>"

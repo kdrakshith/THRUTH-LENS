@@ -110,6 +110,15 @@ class TestTruthLensAPI(unittest.TestCase):
         self.assertNotEqual(ver_data['query_sha256'], master_sha256)
         self.assertEqual(ver_data['verdict'], 'TAMPERED_REGISTERED')
         self.assertIn('SHA-256 mismatch', ver_data['verdict_summary'])
+
+        # 5. Assert comparison diff detected the altered region without overwriting independent forensic detectors
+        findings = ver_data['findings']
+        comp_regions = findings['comparison']['detected_regions']
+        self.assertGreater(len(comp_regions), 0)
+        self.assertNotEqual(findings['ela']['detected_regions'], comp_regions)
+        self.assertNotEqual(findings['noise']['detected_regions'], comp_regions)
+        self.assertNotEqual(findings['copymove']['detected_regions'], comp_regions)
+        self.assertNotEqual(findings['ai']['detected_regions'], comp_regions)
         print(f"[Test API] Successfully detected edited image with SHA-256 hash mismatch. Verdict: {ver_data['verdict']}")
 
     def test_health_and_database_url_normalization(self):
@@ -158,6 +167,68 @@ class TestTruthLensAPI(unittest.TestCase):
         pdf_resp = self.app.get(f'/api/download/report/{analysis_id}')
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertEqual(pdf_resp.headers['Content-Type'], 'application/pdf')
+
+    def test_scenario_b_independent_forensics_and_exif(self):
+        # Unregistered JPEG with real EXIF metadata and localized copy-move/high-contrast edit
+        arr = np.random.randint(70, 180, (240, 240, 3), dtype=np.uint8)
+        pil_img = Image.fromarray(arr)
+        exif = Image.Exif()
+        exif[271] = "Canon\x00\x00"
+        exif[272] = "Canon EOS R5\x00"
+        exif[305] = "Adobe Lightroom 7.0\x00"
+        exif[34665] = {36867: "2025:05:01 12:00:00"}
+
+        buf = io.BytesIO()
+        pil_img.save(buf, format='JPEG', exif=exif, quality=95)
+        buf.seek(0)
+
+        resp = self.app.post('/api/verify', data={
+            'image': (buf, 'canon_edit.jpg')
+        }, content_type='multipart/form-data')
+        self.assertEqual(resp.status_code, 200)
+        ver_data = json.loads(resp.data)
+        self.assertTrue(ver_data['success'])
+
+        findings = ver_data['findings']
+        meta = findings['metadata']
+        self.assertTrue(meta['has_exif'])
+        self.assertEqual(meta['camera_make'], 'Canon')
+        self.assertEqual(meta['camera_model'], 'Canon EOS R5')
+        self.assertEqual(meta['camera_display'], 'Canon EOS R5')
+        self.assertTrue(meta['editing_software_detected'])
+        self.assertEqual(meta['detected_software_category'], 'Adobe Lightroom')
+
+        # Clean detectors must retain 0 marked regions even if another indicator triggers
+        for key in ('ela', 'noise', 'copymove', 'ai'):
+            mod = findings[key]
+            if not mod.get('is_suspicious') and not mod.get('copymove_detected'):
+                self.assertEqual(mod.get('marked_regions_count', 0), 0)
+                self.assertEqual(mod.get('detected_regions', []), [])
+
+    def test_scenario_b_unregistered_spliced_image_flagged_suspicious(self):
+        # Unregistered image with localized spliced noise/ELA mismatch (no editor EXIF)
+        h, w = 360, 480
+        grad_x = np.linspace(50, 190, w, dtype=np.uint8)
+        base = np.tile(grad_x, (h, 1))
+        rgb = np.stack([base, np.clip(base + 10, 0, 255), np.clip(base + 20, 0, 255)], axis=-1).astype(np.uint8)
+        buf = io.BytesIO()
+        Image.fromarray(rgb).save(buf, format='JPEG', quality=75)
+        buf.seek(0)
+        arr = np.array(Image.open(buf))
+        arr[100:240, 160:300] = np.clip(arr[100:240, 160:300].astype(np.int16) + np.random.randint(-20, 20, (140, 140, 3)), 0, 255).astype(np.uint8)
+        out_buf = io.BytesIO()
+        Image.fromarray(arr).save(out_buf, format='PNG')
+        out_buf.seek(0)
+
+        resp = self.app.post('/api/verify', data={
+            'image': (out_buf, 'unregistered_spliced.png')
+        }, content_type='multipart/form-data')
+        self.assertEqual(resp.status_code, 200)
+        ver_data = json.loads(resp.data)
+        self.assertTrue(ver_data['success'])
+        self.assertFalse(ver_data['is_registered'])
+        self.assertEqual(ver_data['verdict'], 'UNREGISTERED_SUSPICIOUS')
+        self.assertIn('editing/manipulation indicators', ver_data['verdict_summary'])
 
 if __name__ == '__main__':
     unittest.main()

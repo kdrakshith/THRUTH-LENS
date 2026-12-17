@@ -258,7 +258,7 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
       <div class="p-3 bg-slate-900 rounded-lg border border-slate-800">
         <span class="text-slate-400 text-[10px]">Camera Make/Model</span>
-        <p class="font-semibold text-slate-200 mt-0.5">{{ meta.camera_make or 'N/A' }} {{ meta.camera_model or '' }}</p>
+        <p class="font-semibold text-slate-200 mt-0.5">{{ meta.camera_display or ((meta.camera_make or 'N/A') ~ (' ' ~ meta.camera_model if meta.camera_model and meta.camera_model != meta.camera_make else '')) }}</p>
       </div>
       <div class="p-3 bg-slate-900 rounded-lg border border-slate-800">
         <span class="text-slate-400 text-[10px]">Capture Timestamp</span>

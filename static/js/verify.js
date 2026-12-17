@@ -437,12 +437,49 @@ document.addEventListener('DOMContentLoaded', () => {
       compSection.classList.add('hidden');
     }
 
+    const overallFlagged = Boolean(
+      data.verdict && (data.verdict.includes('SUSPICIOUS') || data.verdict.includes('TAMPERED') || data.verdict.includes('ANOMALY'))
+    );
+
+    function renderRegionSummary(containerId, imgEl, regions, cleanMessage) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const list = Array.isArray(regions) ? regions : [];
+      if (list.length === 0) {
+        if (overallFlagged) {
+          box.innerHTML = `<span class="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700 text-slate-300"><i class="fa-solid fa-circle-info text-slate-400 mr-1"></i>${cleanMessage} <span class="text-amber-300/90">(Anomalies flagged in other layers)</span></span>`;
+        } else {
+          box.innerHTML = `<span class="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 text-slate-400"><i class="fa-solid fa-circle-check text-emerald-400 mr-1"></i>${cleanMessage}</span>`;
+        }
+        return;
+      }
+      const paint = () => {
+        const w = imgEl?.naturalWidth || 1000;
+        const h = imgEl?.naturalHeight || 1000;
+        box.innerHTML = list.map((r, i) => {
+          const cx = (r.x || 0) + (r.width || 0) / 2;
+          const cy = (r.y || 0) + (r.height || 0) / 2;
+          const vPos = cy < h / 3 ? 'Top' : (cy > (2 * h) / 3 ? 'Bottom' : 'Middle');
+          const hPos = cx < w / 3 ? 'Left' : (cx > (2 * w) / 3 ? 'Right' : 'Center');
+          const zone = (vPos === 'Middle' && hPos === 'Center') ? 'Center' : `${vPos}-${hPos}`;
+          const tag = r.label ? `${r.label}` : `Region #${r.id || i + 1}`;
+          return `<span class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-200 font-mono text-[10px]"><i class="fa-solid fa-crosshairs text-amber-400 mr-1"></i><b>${tag}:</b> ${zone} (${r.x}, ${r.y}, ${r.width}&times;${r.height}px)</span>`;
+        }).join('');
+      };
+      if (imgEl && !imgEl.complete) {
+        imgEl.addEventListener('load', paint, { once: true });
+      }
+      paint();
+    }
+
     // Heatmaps in Tabs
     // ELA
     const ela = findings.ela || {};
+    const elaImgEl = document.getElementById('ela-visual-img');
     document.getElementById('ela-score').innerText = `${ela.anomaly_score || 0}/100`;
-    document.getElementById('ela-visual-img').src = ela.image_url;
+    elaImgEl.src = ela.image_url;
     document.getElementById('ela-explanation').innerText = ela.explanation || '';
+    renderRegionSummary('ela-regions-summary', elaImgEl, ela.detected_regions, 'No localized compression mismatch detected by ELA.');
 
     const elaMarkedBadge = document.getElementById('ela-marked-badge');
     const elaMarkedText = document.getElementById('ela-marked-text');
@@ -457,9 +494,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Noise
     const noise = findings.noise || {};
+    const noiseImgEl = document.getElementById('noise-visual-img');
     document.getElementById('noise-score').innerText = `${noise.inconsistency_score || 0}/100`;
-    document.getElementById('noise-visual-img').src = noise.image_url;
+    noiseImgEl.src = noise.image_url;
     document.getElementById('noise-explanation').innerText = noise.explanation || '';
+    renderRegionSummary('noise-regions-summary', noiseImgEl, noise.detected_regions, 'No localized sensor noise discrepancy detected.');
 
     const noiseMarkedBadge = document.getElementById('noise-marked-badge');
     const noiseMarkedText = document.getElementById('noise-marked-text');
@@ -474,6 +513,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Copy-Move
     const cm = findings.copymove || {};
+    const cmImgEl = document.getElementById('copymove-visual-img');
     const cmCount = document.getElementById('copymove-count');
     if (cm.copymove_detected) {
       cmCount.className = 'font-bold text-rose-400 ml-1';
@@ -485,8 +525,9 @@ document.addEventListener('DOMContentLoaded', () => {
       cmCount.className = 'font-bold text-emerald-400 ml-1';
       cmCount.innerHTML = `${cm.match_count || 0} <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 ml-1 font-sans">Clean Baseline</span>`;
     }
-    document.getElementById('copymove-visual-img').src = cm.image_url;
+    cmImgEl.src = cm.image_url;
     document.getElementById('copymove-explanation').innerText = cm.explanation || '';
+    renderRegionSummary('copymove-regions-summary', cmImgEl, cm.detected_regions, 'No duplicated/cloned patch regions detected.');
 
     const cmMarkedBadge = document.getElementById('copymove-marked-badge');
     const cmMarkedText = document.getElementById('copymove-marked-text');
@@ -504,17 +545,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // AI
     const ai = findings.ai || {};
+    const aiImgEl = document.getElementById('ai-visual-img');
     const aiScoreElem = document.getElementById('ai-score');
     const scoreVal = ai.manipulation_score || 0;
+    const hasAiMetaOnly = Boolean(findings.metadata?.ai_metadata_detected) && scoreVal < 50;
     if (scoreVal >= 50) {
       aiScoreElem.className = 'font-bold text-rose-400 ml-1';
       aiScoreElem.innerHTML = `${scoreVal}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 ml-1">Suspicious</span>`;
+    } else if (hasAiMetaOnly) {
+      aiScoreElem.className = 'font-bold text-slate-300 ml-1';
+      aiScoreElem.innerHTML = `${scoreVal}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 ml-1">No Pixel Anomaly</span>`;
     } else {
       aiScoreElem.className = 'font-bold text-emerald-400 ml-1';
       aiScoreElem.innerHTML = `${scoreVal}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 ml-1">Normal Baseline</span>`;
     }
-    document.getElementById('ai-visual-img').src = ai.heatmap_url;
+    aiImgEl.src = ai.heatmap_url;
     document.getElementById('ai-explanation').innerText = ai.explanation || '';
+    renderRegionSummary('ai-regions-summary', aiImgEl, ai.detected_regions, 'No localized AI or spectral anomaly regions flagged.');
 
     const aiMarkedBadge = document.getElementById('ai-marked-badge');
     const aiMarkedText = document.getElementById('ai-marked-text');
@@ -527,11 +574,17 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // EXIF
+    // EXIF & Metadata
     const meta = findings.metadata || {};
-    const makeStr = meta.camera_make || 'Not Specified';
-    const modelStr = meta.camera_model && meta.camera_model !== 'Not Specified' ? ` ${meta.camera_model}` : '';
-    document.getElementById('exif-camera').innerText = `${makeStr}${modelStr}`.trim();
+    let cameraStr = meta.camera_display;
+    if (!cameraStr) {
+      const makeStr = meta.camera_make || 'Not Specified';
+      const modelStr = meta.camera_model && meta.camera_model !== makeStr && !meta.camera_model.startsWith('Not Specified')
+        ? ` ${meta.camera_model}`
+        : '';
+      cameraStr = `${makeStr}${modelStr}`.trim();
+    }
+    document.getElementById('exif-camera').innerText = cameraStr;
     document.getElementById('exif-timestamp').innerText = meta.date_time || 'Not Available';
     document.getElementById('exif-software').innerText = meta.software_name || 'None detected';
     document.getElementById('exif-time-mismatch').innerText = meta.timestamp_mismatch ? 'Flagged (Discrepancy detected)' : 'Normal';
@@ -543,12 +596,15 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (meta.transit_detected) {
       swFlag.className = 'px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30';
       swFlag.innerText = `${meta.transit_platform || 'Messaging'} Transit`;
-    } else if (!meta.has_exif) {
+    } else if (!meta.has_exif && !meta.has_metadata) {
       swFlag.className = 'px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700';
       swFlag.innerText = 'No EXIF Metadata';
+    } else if (!meta.has_exif && meta.has_metadata) {
+      swFlag.className = 'px-2 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30';
+      swFlag.innerText = 'Container Metadata Found';
     } else {
-      swFlag.className = 'px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700';
-      swFlag.innerText = 'No Known Editor Signature';
+      swFlag.className = 'px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+      swFlag.innerText = 'EXIF Intact (No Editor Flag)';
     }
 
     const transitBanner = document.getElementById('exif-transit-banner');
@@ -564,32 +620,71 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    document.getElementById('exif-raw-tags').innerText = JSON.stringify(meta.raw_tags || {}, null, 2);
+    const rawTags = meta.raw_tags || {};
+    document.getElementById('exif-raw-tags').innerText = Object.keys(rawTags).length > 0
+      ? JSON.stringify(rawTags, null, 2)
+      : 'No embedded EXIF, XMP, or container metadata tags found in this image.';
+
+    // Show cross-reference banner in AI Spectral tab when whole-frame AI provenance
+    // was proven via XMP/IPTC metadata even though JPEG recompression smoothed spectral pixels
+    const aiProvBanner = document.getElementById('ai-provenance-banner');
+    const aiProvTitle = document.getElementById('ai-provenance-title');
+    const aiProvDesc = document.getElementById('ai-provenance-desc');
+    const aiJumpExifBtn = document.getElementById('ai-jump-exif-btn');
+    if (aiProvBanner && aiProvTitle && aiProvDesc) {
+      if (meta.ai_metadata_detected && scoreVal < 50) {
+        aiProvBanner.classList.remove('hidden');
+        aiProvTitle.innerText = `Pixel Spectrum Score is ${scoreVal}/100 — Full-Frame AI Provenance Flagged in EXIF Metadata`;
+        aiProvDesc.innerText =
+          `This tab checks pixel-level FFT and VAE patch anomalies only (which JPEG recompression smoothed across the frame). ` +
+          `Separately, the EXIF/XMP metadata module confirmed generative AI creation (${meta.software_name || 'Generative AI'}).`;
+        if (aiJumpExifBtn) {
+          aiJumpExifBtn.onclick = () => activateForensicTab('tab-exif');
+        }
+      } else {
+        aiProvBanner.classList.add('hidden');
+      }
+    }
+
+    // Clean up any tab alert dots and auto-focus the highest-signal tab
+    document.querySelectorAll('.forensic-tab-btn .tab-alert-dot').forEach(dot => dot.remove());
+
+    const preferredTab = ai.is_suspicious ? 'tab-ai'
+      : ela.is_suspicious ? 'tab-ela'
+      : noise.is_suspicious ? 'tab-noise'
+      : cm.copymove_detected ? 'tab-copymove'
+      : (meta.ai_metadata_detected || meta.editing_software_detected) ? 'tab-exif'
+      : 'tab-ela';
+    activateForensicTab(preferredTab);
   }
 
   // Tab switching logic for Forensic Heatmaps
   const tabBtns = document.querySelectorAll('.forensic-tab-btn');
   const tabPanes = document.querySelectorAll('.forensic-tab-pane');
 
-  tabBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.getAttribute('data-target');
-
-      tabBtns.forEach(b => {
+  function activateForensicTab(targetId) {
+    tabBtns.forEach(b => {
+      if (b.getAttribute('data-target') === targetId) {
+        b.classList.add('tab-active', 'text-white');
+        b.classList.remove('text-slate-400');
+      } else {
         b.classList.remove('tab-active', 'text-white');
         b.classList.add('text-slate-400');
-      });
+      }
+    });
 
-      btn.classList.add('tab-active', 'text-white');
-      btn.classList.remove('text-slate-400');
+    tabPanes.forEach(pane => {
+      if (pane.id === targetId) {
+        pane.classList.remove('hidden');
+      } else {
+        pane.classList.add('hidden');
+      }
+    });
+  }
 
-      tabPanes.forEach(pane => {
-        if (pane.id === targetId) {
-          pane.classList.remove('hidden');
-        } else {
-          pane.classList.add('hidden');
-        }
-      });
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      activateForensicTab(btn.getAttribute('data-target'));
     });
   });
 

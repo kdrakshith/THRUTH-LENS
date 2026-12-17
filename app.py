@@ -9,7 +9,7 @@ from flask import (
 )
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
-from PIL import Image, PngImagePlugin
+from PIL import Image, ImageOps, PngImagePlugin
 
 from config import Config
 from database import init_db, get_db, check_db_connection, RegisteredImage, AnalysisRecord, ACTIVE_DB_NAME
@@ -268,14 +268,19 @@ def register_image():
         # 1. Compute Cryptographic SHA-256 Hash and Perceptual Hashes
         orig_sha256 = HashingService.calculate_sha256(orig_path)
 
-        # Open PIL image
-        pil_image = Image.open(orig_path)
-        width, height = pil_image.size
-        mime_type = file.mimetype or f"image/{pil_image.format.lower() if pil_image.format else 'jpeg'}"
-        p_hashes = HashingService.calculate_perceptual_hashes(pil_image)
+        # Open raw PIL image and extract metadata before EXIF transposition
+        raw_pil = Image.open(orig_path)
+        mime_type = file.mimetype or f"image/{raw_pil.format.lower() if raw_pil.format else 'jpeg'}"
+        metadata = ForensicService.analyze_metadata(raw_pil, filename=clean_name)
+
+        # Normalize to visual upright orientation so pHash and embedded watermarks
+        # remain consistent across EXIF-stripped social/messenger copies and PNG downloads
+        pil_upright = ImageOps.exif_transpose(raw_pil)
+        width, height = pil_upright.size
+        p_hashes = HashingService.calculate_perceptual_hashes(pil_upright)
 
         # 2. Embed Invisible Digital Watermark via PyTorch CNN
-        watermarked_pil, payload_bin, wm_metrics = WatermarkingService.embed_watermark(pil_image, image_id)
+        watermarked_pil, payload_bin, wm_metrics = WatermarkingService.embed_watermark(pil_upright, image_id)
 
         # 3. Attach SHA-256 hash and Image ID directly to image metadata
         png_info = PngImagePlugin.PngInfo()
@@ -283,9 +288,6 @@ def register_image():
         png_info.add_text("TruthLens-ImageID", image_id)
         watermarked_pil.save(wm_path, 'PNG', optimize=True, pnginfo=png_info)
         wm_sha256 = HashingService.calculate_sha256(wm_path)
-
-        # Extract metadata
-        metadata = ForensicService.analyze_metadata(pil_image, filename=clean_name)
 
         # 4. Save record to database with SHA-256 and perceptual hashes
         new_record = RegisteredImage(
@@ -358,15 +360,16 @@ def verify_image():
         query_path = os.path.join(Config.QUERY_FOLDER, query_filename)
         file.save(query_path)
 
-        pil_image = Image.open(query_path)
+        raw_pil_image = Image.open(query_path)
+        upright_pil = ImageOps.exif_transpose(raw_pil_image)
 
-        # 1. Compute Cryptographic SHA-256 Hash and Perceptual Hashes
+        # 1. Compute Cryptographic SHA-256 Hash and Perceptual Hashes on visual orientation
         query_sha256 = HashingService.calculate_sha256(query_path)
-        query_hashes = HashingService.calculate_perceptual_hashes(pil_image)
+        query_hashes = HashingService.calculate_perceptual_hashes(upright_pil)
         query_phash = query_hashes['phash']
         query_dhash = query_hashes['dhash']
 
-        # 2. Multi-tier database matching
+        # 2. Multi-tier database matching (pass raw_pil_image for container metadata inspection)
         target_image_id = request.form.get('target_image_id', '').strip()
         match_info = HashingService.find_matches_in_db(
             query_sha256=query_sha256,
@@ -375,16 +378,33 @@ def verify_image():
             query_filename=clean_name,
             target_image_id=target_image_id,
             similarity_threshold=70.0,
-            pil_image=pil_image
+            pil_image=raw_pil_image
         )
         registered_record = match_info.get('registered_image')
         match_type = match_info.get('match_type', 'UNREGISTERED')
         sha256_match = match_info.get('sha256_match', False)
         phash_similarity = match_info.get('phash_similarity', 0.0)
 
-        # 3. Digital watermark extraction and automatic association
+        # 3. Digital watermark extraction and automatic association on visual orientation
         expected_id = registered_record.image_id if registered_record else None
-        wm_res = WatermarkingService.extract_and_verify(pil_image, expected_id)
+        wm_res = WatermarkingService.extract_and_verify(upright_pil, expected_id)
+
+        # If a purely visual/filename match (pHash/filename) didn't contain that record's watermark,
+        # scan all DB records in case a newer duplicate/watermarked copy matches with high confidence.
+        if (
+            registered_record
+            and not wm_res['watermark_detected']
+            and match_type in ['PHASH_SIMILAR', 'FILENAME_MATCH']
+        ):
+            wm_scan = WatermarkingService.extract_and_verify(upright_pil, None)
+            if wm_scan['watermark_detected'] and wm_scan.get('bit_accuracy', 0.0) >= 75.0 and wm_scan.get('matched_image_id'):
+                wm_rec = db.query(RegisteredImage).filter(
+                    RegisteredImage.image_id == wm_scan['matched_image_id']
+                ).first()
+                if wm_rec:
+                    registered_record = wm_rec
+                    wm_res = wm_scan
+                    match_type = 'WATERMARK_RECOVERED'
 
         # Recover a registered record from a valid embedded watermark if not yet matched
         if not registered_record and wm_res['watermark_detected'] and wm_res.get('matched_image_id'):
@@ -419,7 +439,7 @@ def verify_image():
             if source_path:
                 orig_pil = Image.open(source_path)
                 diff_path = os.path.join(Config.FORENSIC_CACHE_FOLDER, f"diff_{analysis_id}.jpg")
-                comparison_res = ComparisonService.compare_images(orig_pil, pil_image, diff_path)
+                comparison_res = ComparisonService.compare_images(orig_pil, upright_pil, diff_path)
                 diff_heatmap_rel = f"/static/uploads/forensic_cache/diff_{analysis_id}.jpg"
 
                 # Avoid false positive matching when image has almost no similarity and not explicit target or exact hash
@@ -430,9 +450,9 @@ def verify_image():
                     comparison_res = None
                     diff_heatmap_rel = None
 
-        # 6. Multi-Modal Forensic Analysis Suite
+        # 6. Multi-Modal Forensic Analysis Suite (pass raw_pil_image so EXIF/PNG metadata is preserved before transpose)
         forensic_res = ForensicService.run_full_forensics(
-            pil_image, Config.FORENSIC_CACHE_FOLDER, analysis_id, filename=clean_name
+            raw_pil_image, Config.FORENSIC_CACHE_FOLDER, analysis_id, filename=clean_name
         )
 
         # 7. Synthesize Forensic Verdict (Scenario A vs Scenario B)
@@ -523,122 +543,33 @@ def verify_image():
                     forensic_res['suspicious_flags'].insert(0, f"Cryptographic SHA-256 mismatch against registered master {registered_record.image_id}")
 
                 if tamper_regions:
-                    # Mark the confirmed altered space with neon HUD boxes across all interactive views
-                    ForensicService.draw_hud_boxes_on_image(
-                        forensic_res['ela']['image_path'], tamper_regions, 
-                        label_prefix="ALTERED REGION", color_bgr=(0, 195, 255)
-                    )
-                    forensic_res['ela']['marked_regions_count'] = len(tamper_regions)
-                    forensic_res['ela']['has_markings'] = True
-                    forensic_res['ela']['detected_regions'] = tamper_regions
-                    forensic_res['ela']['is_suspicious'] = True
-                    forensic_res['ela']['anomaly_score'] = max(forensic_res['ela']['anomaly_score'], 88.0)
-                    forensic_res['ela']['explanation'] = (
-                        f"Structural modification confirmed against registered master {registered_record.image_id}. "
-                        f"Outlined {len(tamper_regions)} altered region(s) on the ELA heatmap."
-                    )
-
-                    ForensicService.draw_hud_boxes_on_image(
-                        forensic_res['noise']['image_path'], tamper_regions, 
-                        label_prefix="ALTERED REGION", color_bgr=(0, 215, 255)
-                    )
-                    forensic_res['noise']['marked_regions_count'] = len(tamper_regions)
-                    forensic_res['noise']['has_markings'] = True
-                    forensic_res['noise']['detected_regions'] = tamper_regions
-                    forensic_res['noise']['is_suspicious'] = True
-                    forensic_res['noise']['inconsistency_score'] = max(forensic_res['noise']['inconsistency_score'], 85.0)
-                    forensic_res['noise']['explanation'] = (
-                        f"Structural modification confirmed against registered master {registered_record.image_id}. "
-                        f"Outlined {len(tamper_regions)} altered region(s) on the noise variance map."
-                    )
-
-                    ForensicService.draw_hud_boxes_on_image(
-                        forensic_res['ai']['heatmap_path'], tamper_regions, 
-                        label_prefix="ALTERED REGION", color_bgr=(0, 215, 255)
-                    )
-                    forensic_res['ai']['marked_regions_count'] = len(tamper_regions)
-                    forensic_res['ai']['has_markings'] = True
-                    forensic_res['ai']['detected_regions'] = tamper_regions
-                    forensic_res['ai']['is_suspicious'] = True
-                    forensic_res['ai']['manipulation_score'] = max(forensic_res['ai']['manipulation_score'], 92.0)
-                    forensic_res['ai']['explanation'] = (
-                        f"Structural modification confirmed against registered master asset {registered_record.image_id}. "
-                        f"Outlined {len(tamper_regions)} altered region(s) on the spectral heatmap."
-                    )
-
-                    ForensicService.draw_hud_boxes_on_image(
-                        forensic_res['copymove']['image_path'], tamper_regions, 
-                        label_prefix="ALTERED REGION", color_bgr=(0, 165, 255)
-                    )
-                    forensic_res['copymove']['marked_regions_count'] = len(tamper_regions)
-                    forensic_res['copymove']['has_markings'] = True
-                    forensic_res['copymove']['detected_regions'] = tamper_regions
-                    forensic_res['copymove']['explanation'] = (
-                        f"Structural modification confirmed against registered master asset {registered_record.image_id}. "
-                        f"Outlined {len(tamper_regions)} altered region(s) on the evidence frame."
-                    )
-
+                    # Keep confirmed pixel-diff regions on ComparisonService's diff heatmap only;
+                    # each forensic technique retains its own independent findings and markings.
                     forensic_res['overall_forensic_risk'] = max(forensic_res['overall_forensic_risk'], 88.0)
                     if not any("Confirmed localized pixel manipulation" in f for f in forensic_res['suspicious_flags']):
                         forensic_res['suspicious_flags'].append(
                             f"Confirmed localized pixel manipulation ({len(tamper_regions)} region(s)) against registered master {registered_record.image_id}"
                         )
-
-            # For authentic registered images (including social media recompressed), suppress false positive markings
-            if verdict in ["AUTHENTIC_ORIGINAL", "SLIGHTLY_COMPRESSED_ORIGINAL"]:
-                forensic_res['copymove']['copymove_detected'] = False
-                forensic_res['copymove']['marked_regions_count'] = 0
-                forensic_res['copymove']['has_markings'] = False
-                forensic_res['copymove']['detected_regions'] = []
-                forensic_res['copymove']['explanation'] = (
-                    f"Authentic registered asset {registered_record.image_id}. "
-                    "Feature distributions reflect ground-truth scene composition without synthetic cloning."
-                )
-
-                forensic_res['ela']['is_suspicious'] = False
-                forensic_res['ela']['anomaly_score'] = min(forensic_res['ela']['anomaly_score'], 18.0)
-                forensic_res['ela']['marked_regions_count'] = 0
-                forensic_res['ela']['has_markings'] = False
-                forensic_res['ela']['detected_regions'] = []
-                forensic_res['ela']['explanation'] = (
-                    f"Authentic registered asset {registered_record.image_id}. "
-                    "Compression error distribution is consistent with platform re-encoding without localized editing."
-                )
-
-                forensic_res['noise']['is_suspicious'] = False
-                forensic_res['noise']['inconsistency_score'] = min(forensic_res['noise']['inconsistency_score'], 15.0)
-                forensic_res['noise']['marked_regions_count'] = 0
-                forensic_res['noise']['has_markings'] = False
-                forensic_res['noise']['detected_regions'] = []
-                forensic_res['noise']['explanation'] = (
-                    f"Authentic registered asset {registered_record.image_id}. "
-                    "Noise characteristics match uniform capture."
-                )
-
-                forensic_res['ai']['is_suspicious'] = False
-                forensic_res['ai']['manipulation_score'] = min(forensic_res['ai']['manipulation_score'], 15.0)
-                forensic_res['ai']['marked_regions_count'] = 0
-                forensic_res['ai']['has_markings'] = False
-                forensic_res['ai']['detected_regions'] = []
-                forensic_res['ai']['explanation'] = (
-                    f"Authentic registered asset {registered_record.image_id}. "
-                    "Natural micro-texture and spectral roll-off verified."
-                )
-
-                forensic_res['suspicious_flags'] = []
-                forensic_res['overall_forensic_risk'] = 5.0
         else:
             # ================ SCENARIO B: UNREGISTERED IMAGE ================
-            # Never classify an image as fake simply because it is absent from the DB!
+            # Evaluate independent pixel-level forensic signals and metadata without
+            # assuming an unregistered asset is fake purely for lacking a DB record.
             flag_count = len(forensic_res['suspicious_flags'])
             risk_score = forensic_res['overall_forensic_risk']
+            has_pixel_tamper_signal = (
+                forensic_res['ela']['is_suspicious']
+                or forensic_res['noise']['is_suspicious']
+                or forensic_res['copymove']['copymove_detected']
+                or forensic_res['ai']['is_suspicious']
+                or forensic_res['metadata'].get('ai_metadata_detected', False)
+            )
 
-            if forensic_res['copymove']['copymove_detected'] or forensic_res['ai']['is_suspicious'] or risk_score >= 55.0:
+            if has_pixel_tamper_signal or risk_score >= 55.0:
                 verdict = "UNREGISTERED_SUSPICIOUS"
                 verdict_badge = "warning"
-                confidence_rating = "Moderate"
+                confidence_rating = "High" if (flag_count >= 2 or risk_score >= 75.0) else "Moderate"
                 verdict_summary = (
-                    f"No registered database record found. Forensic analysis revealed suspicious anomalies: "
+                    f"No registered database record found. Independent forensic analysis detected editing/manipulation indicators: "
                     f"{', '.join(forensic_res['suspicious_flags'])}."
                 )
             elif risk_score >= 40.0 or flag_count > 0:
@@ -646,48 +577,19 @@ def verify_image():
                 verdict_badge = "warning"
                 confidence_rating = "Moderate"
                 verdict_summary = (
-                    f"No registered database record found. Minor compression or processing flags detected ({flag_count} indicator(s)), "
-                    "but no conclusive structural forgery proved."
+                    f"No registered database record found. Editing software metadata or processing indicators detected "
+                    f"({', '.join(forensic_res['suspicious_flags']) or f'{flag_count} indicator(s)'}), "
+                    "without localized pixel splicing."
                 )
             else:
                 verdict = "UNREGISTERED_CLEAN"
                 verdict_badge = "success"
                 confidence_rating = "Moderate"
                 verdict_summary = (
-                    "No registered database record found. Independent digital forensic analysis found "
-                    "uniform error levels, consistent sensor noise, and no copy-move cloning."
+                    "No registered database record found. Independent digital forensic analysis found uniform error levels, "
+                    "consistent sensor noise, no copy-move cloning, and no editing metadata (consistent with an unedited image, "
+                    "though original provenance cannot be cryptographically proven without registration)."
                 )
-
-            # If any anomaly regions detected in Scenario B, outline suspect edited space across all views
-            all_anomalies = (
-                forensic_res['ai'].get('detected_regions', []) or
-                forensic_res['ela'].get('detected_regions', []) or
-                forensic_res['noise'].get('detected_regions', [])
-            )
-            if all_anomalies and (forensic_res['ai']['is_suspicious'] or forensic_res['ela']['is_suspicious'] or forensic_res['noise']['is_suspicious']):
-                if forensic_res['ela']['marked_regions_count'] == 0 and forensic_res['ela'].get('image_path') and os.path.exists(forensic_res['ela']['image_path']):
-                    ForensicService.draw_hud_boxes_on_image(forensic_res['ela']['image_path'], all_anomalies, label_prefix="SUSPECT EDITED REGION", color_bgr=(0, 195, 255))
-                    forensic_res['ela']['marked_regions_count'] = len(all_anomalies)
-                    forensic_res['ela']['has_markings'] = True
-                    forensic_res['ela']['detected_regions'] = all_anomalies
-
-                if forensic_res['noise']['marked_regions_count'] == 0 and forensic_res['noise'].get('image_path') and os.path.exists(forensic_res['noise']['image_path']):
-                    ForensicService.draw_hud_boxes_on_image(forensic_res['noise']['image_path'], all_anomalies, label_prefix="NOISE ANOMALY", color_bgr=(0, 215, 255))
-                    forensic_res['noise']['marked_regions_count'] = len(all_anomalies)
-                    forensic_res['noise']['has_markings'] = True
-                    forensic_res['noise']['detected_regions'] = all_anomalies
-
-                if forensic_res['ai']['marked_regions_count'] == 0 and forensic_res['ai'].get('heatmap_path') and os.path.exists(forensic_res['ai']['heatmap_path']):
-                    ForensicService.draw_hud_boxes_on_image(forensic_res['ai']['heatmap_path'], all_anomalies, label_prefix="AI / SPECTRAL ANOMALY", color_bgr=(0, 215, 255))
-                    forensic_res['ai']['marked_regions_count'] = len(all_anomalies)
-                    forensic_res['ai']['has_markings'] = True
-                    forensic_res['ai']['detected_regions'] = all_anomalies
-
-                if forensic_res['copymove']['marked_regions_count'] == 0 and forensic_res['copymove'].get('image_path') and os.path.exists(forensic_res['copymove']['image_path']):
-                    ForensicService.draw_hud_boxes_on_image(forensic_res['copymove']['image_path'], all_anomalies, label_prefix="SUSPECT REGION", color_bgr=(0, 165, 255))
-                    forensic_res['copymove']['marked_regions_count'] = len(all_anomalies)
-                    forensic_res['copymove']['has_markings'] = True
-                    forensic_res['copymove']['detected_regions'] = all_anomalies
 
         # 8. Compile Findings JSON
         findings_payload = {
