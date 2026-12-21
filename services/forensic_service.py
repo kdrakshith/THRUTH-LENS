@@ -37,6 +37,14 @@ class ForensicService:
         # Normalize EXIF orientation after metadata extraction so heatmaps match browser display
         oriented_img = ImageOps.exif_transpose(pil_image)
 
+        # Check at native resolution before LANCZOS scaling whether the input is a flat UI graphic/screenshot
+        native_arr = np.array(oriented_img.convert('RGB'))
+        native_same_px = (
+            float(np.mean(np.all(native_arr[:, 1:] == native_arr[:, :-1], axis=-1)))
+            if native_arr.shape[1] > 1 else 0.0
+        )
+        is_flat_graphic = bool(native_same_px >= 0.32)
+
         # Cap working dimensions for pixel/heatmap forensic algorithms to keep RAM low on HD/4K images
         w, h = oriented_img.size
         scale = min(1.0, float(max_dim) / max(w, h))
@@ -54,11 +62,13 @@ class ForensicService:
         noise_results = ForensicService.noise_analysis(work_img, noise_path)
 
         # 4. Copy-Move Forgery Detection
-        copymove_results = ForensicService.copy_move_detection(work_img, copymove_path)
+        copymove_results = ForensicService.copy_move_detection(
+            work_img, copymove_path, is_flat_graphic=is_flat_graphic
+        )
 
         # 5. AI-Based Manipulation & Artifact Detection
         ai_detector = AIManipulationDetector.get_instance()
-        ai_results = ai_detector.analyze(work_img, ai_path)
+        ai_results = ai_detector.analyze(work_img, ai_path, is_graphic=is_flat_graphic)
 
         # Composite Forensic Suspicion Assessment
         # (Distinguishes suspicious indicators from confirmed findings without auto-classifying)
@@ -1158,7 +1168,7 @@ class ForensicService:
     # 4. Copy-Move Forgery Detection
     # =========================================================================
     @staticmethod
-    def copy_move_detection(pil_image, output_path, min_spatial_dist=45, min_matches=5):
+    def copy_move_detection(pil_image, output_path, min_spatial_dist=45, min_matches=5, is_flat_graphic=False):
         """
         Detects duplicated / cloned regions within the same image using ORB keypoint clustering,
         Lowe's ratio testing, mutual nearest-neighbor verification, and RANSAC affine estimation.
@@ -1301,6 +1311,88 @@ class ForensicService:
             if valid_clusters:
                 _, best_pairs = max(valid_clusters, key=lambda x: x[0])
                 clustered_pairs = best_pairs
+
+                # Expand confirmed seed cluster across all ORB candidates using global similarity RANSAC
+                # so slightly scaled clones (e.g. 1.2x head+torso) are boxed in full rather than just a tight face core.
+                if len(candidate_pairs) > len(clustered_pairs):
+                    try:
+                        c_pts1 = np.float32([p[0] for p in candidate_pairs])
+                        c_pts2 = np.float32([p[1] for p in candidate_pairs])
+                        M_orb, inl_orb = cv2.estimateAffinePartial2D(
+                            c_pts1, c_pts2, method=cv2.RANSAC, ransacReprojThreshold=10.0
+                        )
+                        if M_orb is not None and inl_orb is not None:
+                            sc_orb = float(np.hypot(M_orb[0, 0], M_orb[1, 0]))
+                            if 0.45 <= sc_orb <= 2.25:
+                                exp_orb = [candidate_pairs[k] for k in range(len(candidate_pairs)) if inl_orb[k][0]]
+                                if len(exp_orb) > len(clustered_pairs):
+                                    # Verify expanded cluster keeps genuine alignment with the seed region
+                                    seed_c1 = np.mean(np.array([p[0] for p in best_pairs]), axis=0)
+                                    exp_c1 = np.mean(np.array([p[0] for p in exp_orb]), axis=0)
+                                    exp_c2 = np.mean(np.array([p[1] for p in exp_orb]), axis=0)
+                                    seed_c2 = np.mean(np.array([p[1] for p in best_pairs]), axis=0)
+                                    if (np.linalg.norm(exp_c1 - seed_c1) < 120.0 and np.linalg.norm(exp_c2 - seed_c2) < 120.0) or (
+                                        np.linalg.norm(exp_c1 - seed_c2) < 120.0 and np.linalg.norm(exp_c2 - seed_c1) < 120.0
+                                    ):
+                                        clustered_pairs = exp_orb
+                    except Exception:
+                        pass
+
+        # 3. Scale-invariant SIFT + similarity RANSAC (fallback or coverage enrichment for scaled clones)
+        # Skip on flat UI graphics/screenshots where repeated UI icons cause false clusters
+        if not is_flat_graphic and hasattr(cv2, 'SIFT_create'):
+            try:
+                sift = cv2.SIFT_create(nfeatures=3000)
+                s_kps, s_des = sift.detectAndCompute(gray, None)
+                if s_des is not None and len(s_des) >= 20:
+                    s_bf = cv2.BFMatcher(cv2.NORM_L2)
+                    s_raw = s_bf.knnMatch(s_des, s_des, k=4)
+                    s_cand = []
+                    for grp in s_raw:
+                        q = grp[0].queryIdx
+                        q_pt = np.array(s_kps[q].pt)
+                        far = [
+                            m for m in grp
+                            if m.trainIdx != q and float(np.linalg.norm(q_pt - np.array(s_kps[m.trainIdx].pt))) >= min_spatial_dist
+                        ]
+                        if far and far[0].distance < 150.0 and (len(far) < 2 or far[0].distance < 0.78 * far[1].distance):
+                            t_pt = np.array(s_kps[far[0].trainIdx].pt)
+                            if q < far[0].trainIdx:
+                                s_cand.append((q_pt, t_pt))
+
+                    sift_min_req = max(min_matches, 12)
+                    if len(s_cand) >= sift_min_req:
+                        pts1 = np.float32([c[0] for c in s_cand])
+                        pts2 = np.float32([c[1] for c in s_cand])
+                        M_s, inl_s = cv2.estimateAffinePartial2D(
+                            pts1, pts2, method=cv2.RANSAC, ransacReprojThreshold=12.0
+                        )
+                        if M_s is not None and inl_s is not None:
+                            scale_s = float(np.hypot(M_s[0, 0], M_s[1, 0]))
+                            if 0.45 <= scale_s <= 2.25:
+                                inlier_s = [s_cand[k] for k in range(len(s_cand)) if inl_s[k][0]]
+                                if len(inlier_s) >= sift_min_req:
+                                    p1a = np.array([p[0] for p in inlier_s])
+                                    p2a = np.array([p[1] for p in inlier_s])
+                                    w1, h1 = np.ptp(p1a[:, 0]), np.ptp(p1a[:, 1])
+                                    w2, h2 = np.ptp(p2a[:, 0]), np.ptp(p2a[:, 1])
+                                    asp1 = max(w1 / (h1 + 1e-4), h1 / (w1 + 1e-4))
+                                    asp2 = max(w2 / (h2 + 1e-4), h2 / (w2 + 1e-4))
+                                    if w1 >= 24 and h1 >= 24 and w2 >= 24 and h2 >= 24 and asp1 <= 3.8 and asp2 <= 3.8:
+                                        if not clustered_pairs:
+                                            clustered_pairs = inlier_s
+                                        else:
+                                            # Merge SIFT points aligned with the same source/target regions
+                                            cur_c1 = np.mean(np.array([p[0] for p in clustered_pairs]), axis=0)
+                                            cur_c2 = np.mean(np.array([p[1] for p in clustered_pairs]), axis=0)
+                                            s_c1 = np.mean(p1a, axis=0)
+                                            s_c2 = np.mean(p2a, axis=0)
+                                            if np.linalg.norm(s_c1 - cur_c1) < 120.0 and np.linalg.norm(s_c2 - cur_c2) < 120.0:
+                                                clustered_pairs = list(clustered_pairs) + inlier_s
+                                            elif np.linalg.norm(s_c1 - cur_c2) < 120.0 and np.linalg.norm(s_c2 - cur_c1) < 120.0:
+                                                clustered_pairs = list(clustered_pairs) + [(p[1], p[0]) for p in inlier_s]
+            except Exception:
+                pass
 
         detected = bool(len(clustered_pairs) >= min_matches)
         detected_regions = []

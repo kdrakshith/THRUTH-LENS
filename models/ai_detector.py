@@ -78,7 +78,7 @@ class AIManipulationDetector:
         torch.save(self.model.state_dict(), self.weights_path)
         print("[TruthLens AI Detector] Initialized and saved detector weights.")
 
-    def analyze(self, pil_image, output_heatmap_path=None):
+    def analyze(self, pil_image, output_heatmap_path=None, is_graphic=False):
         """
         Runs dual-domain AI manipulation and inpainting detection:
         1. 2D FFT Frequency spectral distribution analysis (detects synthetic grid & latent upsampling artifacts).
@@ -189,14 +189,16 @@ class AIManipulationDetector:
                     chroma_vals.append(ratio_c)
 
         chroma_spectral = 0.0
-        if len(chroma_vals) >= 10 and zero_frac < 0.30 and same_px < 0.30:
+        if len(chroma_vals) >= 10 and not is_graphic and zero_frac < 0.30 and same_px < 0.30:
             ca = np.array(chroma_vals)
             cp50 = float(np.percentile(ca, 50))
+            cp75 = float(np.percentile(ca, 75))
             cp90 = float(np.percentile(ca, 90))
             s_p50 = (cp50 - 0.25) / 0.15 * 100.0
+            s_p75 = (cp75 - 0.32) / 0.18 * 100.0
             s_p90 = (cp90 - 0.38) / 0.20 * 100.0
-            raw_chroma = min(100.0, max(0.0, 0.5 * s_p50 + 0.5 * s_p90))
-            if cp50 < 0.315:
+            raw_chroma = min(100.0, max(0.0, max(0.5 * s_p50 + 0.5 * s_p90, 0.55 * s_p75 + 0.45 * s_p90)))
+            if cp75 < 0.34 and cp50 < 0.315:
                 raw_chroma = min(raw_chroma, 45.0)
             chroma_spectral = raw_chroma
 

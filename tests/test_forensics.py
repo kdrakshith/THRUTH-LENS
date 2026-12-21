@@ -281,5 +281,24 @@ class TestForensics(unittest.TestCase):
         self.assertIn('OpenAI Media Service API', meta['software_name'])
         self.assertIn('C2PA.DigitalSourceType', meta['raw_tags'])
 
+    def test_copymove_sift_scaled_clone_detection(self):
+        # Richly textured 520x520 scene with a 150x150 object cloned at 0.62x scale
+        rng = np.random.default_rng(19)
+        canvas = np.full((520, 520, 3), 215, dtype=np.uint8)
+        for idx in range(28):
+            cx, cy = int(rng.integers(55, 195)), int(rng.integers(55, 195))
+            col = (int(rng.integers(15, 175)), int(rng.integers(15, 175)), int(rng.integers(15, 175)))
+            cv2.circle(canvas, (cx, cy), int(rng.integers(6, 15)), col, -1)
+        cv2.putText(canvas, "CLONE-S", (52, 135), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (15, 15, 15), 2)
+
+        patch = canvas[40:210, 40:210].copy()
+        scaled_patch = cv2.resize(patch, (106, 106), interpolation=cv2.INTER_AREA)  # ~0.62x scale
+        canvas[330:436, 330:436] = scaled_patch
+
+        out = os.path.join(self.cache_dir, "test_cm_scaled_sift.jpg")
+        res = ForensicService.copy_move_detection(Image.fromarray(canvas), out, min_spatial_dist=45, min_matches=5)
+        self.assertTrue(res['copymove_detected'], f"Copy-move should detect 0.62x scaled clone via SIFT, got {res}")
+        self.assertGreaterEqual(res['match_count'], 12)
+
 if __name__ == '__main__':
     unittest.main()
