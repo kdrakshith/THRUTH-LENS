@@ -230,5 +230,44 @@ class TestTruthLensAPI(unittest.TestCase):
         self.assertEqual(ver_data['verdict'], 'UNREGISTERED_SUSPICIOUS')
         self.assertIn('editing/manipulation indicators', ver_data['verdict_summary'])
 
+    def test_ephemeral_disk_fallback_comparison_from_db(self):
+        import os
+        # 1. Register image cleanly
+        reg_resp = self.app.post('/api/register', data={
+            'image': (io.BytesIO(self.sample_bytes), 'ephemeral_master.png')
+        }, content_type='multipart/form-data')
+        self.assertEqual(reg_resp.status_code, 200)
+        reg_data = json.loads(reg_resp.data)
+        reg_id = reg_data['image_id']
+
+        # 2. Simulate ephemeral container restart wiping uploads on disk
+        for key in ('original_path', 'watermarked_path'):
+            p = reg_data['record'].get(key)
+            if p and os.path.exists(p):
+                os.remove(p)
+
+        # 3. Verify modified copy still produces pixel comparison diff via DB reference_b64
+        arr = np.array(Image.open(io.BytesIO(self.sample_bytes)).copy())
+        arr[40:120, 40:120] = 255 - arr[40:120, 40:120]
+        ebuf = io.BytesIO()
+        Image.fromarray(arr).save(ebuf, format='PNG')
+        ebuf.seek(0)
+
+        ver_resp = self.app.post('/api/verify', data={
+            'image': (ebuf, f'edited_{reg_id}.png')
+        }, content_type='multipart/form-data')
+        self.assertEqual(ver_resp.status_code, 200)
+        ver_data = json.loads(ver_resp.data)
+        self.assertTrue(ver_data['is_registered'])
+        self.assertEqual(ver_data['verdict'], 'TAMPERED_REGISTERED')
+        comp = ver_data['findings'].get('comparison')
+        self.assertIsNotNone(comp)
+        self.assertGreater(len(comp.get('detected_regions', [])), 0)
+
+        prev_resp = self.app.get(f'/api/registered-preview/{reg_id}')
+        self.assertEqual(prev_resp.status_code, 200)
+        self.assertEqual(prev_resp.mimetype, 'image/jpeg')
+        prev_resp.close()
+
 if __name__ == '__main__':
     unittest.main()

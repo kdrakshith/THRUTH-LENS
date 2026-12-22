@@ -398,7 +398,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('res-altered-pct').innerText = `${comp.altered_percentage || '0.0'}%`;
       document.getElementById('comp-orig-id').innerText = regRecord.image_id;
 
-      const origUrl = `/static/uploads/originals/${regRecord.image_id}_orig_${regRecord.filename}`;
+      const origUrl = `/api/registered-preview/${regRecord.image_id}`;
       const queryUrl = data.query_image_url;
 
       document.getElementById('comp-orig-img').src = origUrl;

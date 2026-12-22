@@ -1,7 +1,9 @@
 import os
+import io
 import gc
 import uuid
 import json
+import base64
 from datetime import datetime
 from flask import (
     Flask, render_template, request, jsonify,
@@ -49,6 +51,24 @@ def json_default_serializer(obj):
     if hasattr(obj, 'item') and callable(getattr(obj, 'item')):
         return obj.item()
     return str(obj)
+
+def _encode_reference_b64(pil_img, max_dim=1200):
+    """Encodes a compact JPEG reference copy for DB persistence across ephemeral container restarts."""
+    try:
+        ref = pil_img.convert('RGB')
+        w, h = ref.size
+        scale = min(1.0, float(max_dim) / max(w, h))
+        if scale < 1.0:
+            ref = ref.resize(
+                (max(16, int(round(w * scale))), max(16, int(round(h * scale)))),
+                Image.Resampling.LANCZOS
+            )
+        buf = io.BytesIO()
+        ref.save(buf, format='JPEG', quality=92, optimize=True)
+        return base64.b64encode(buf.getvalue()).decode('ascii')
+    except Exception:
+        return None
+
 
 def make_json_safe(data):
     """
@@ -304,7 +324,8 @@ def register_image():
             width=width,
             height=height,
             mime_type=mime_type,
-            metadata_json=json.dumps(make_json_safe(metadata), default=json_default_serializer)
+            metadata_json=json.dumps(make_json_safe(metadata), default=json_default_serializer),
+            reference_b64=_encode_reference_b64(pil_upright)
         )
         db.add(new_record)
         db.commit()
@@ -430,6 +451,7 @@ def verify_image():
         comparison_res = None
         diff_heatmap_rel = None
         if registered_record:
+            orig_pil = None
             source_path = None
             if registered_record.original_path and os.path.exists(registered_record.original_path):
                 source_path = registered_record.original_path
@@ -438,6 +460,13 @@ def verify_image():
 
             if source_path:
                 orig_pil = Image.open(source_path)
+            elif getattr(registered_record, 'reference_b64', None):
+                try:
+                    orig_pil = Image.open(io.BytesIO(base64.b64decode(registered_record.reference_b64)))
+                except Exception:
+                    orig_pil = None
+
+            if orig_pil is not None:
                 diff_path = os.path.join(Config.FORENSIC_CACHE_FOLDER, f"diff_{analysis_id}.jpg")
                 comparison_res = ComparisonService.compare_images(orig_pil, upright_pil, diff_path)
                 diff_heatmap_rel = f"/static/uploads/forensic_cache/diff_{analysis_id}.jpg"
@@ -776,6 +805,25 @@ def download_pdf_report(analysis_id):
             download_name=f"TruthLens_Report_{analysis_id}.pdf",
             mimetype='application/pdf'
         )
+    finally:
+        db.close()
+
+
+@app.route('/api/registered-preview/<image_id>')
+def registered_preview_image(image_id):
+    """Serves registered original from disk, or falls back to DB reference preview after ephemeral disk reset."""
+    db = get_db()
+    try:
+        rec = db.query(RegisteredImage).filter(RegisteredImage.image_id == image_id).first()
+        if not rec:
+            return jsonify({'success': False, 'error': 'Registered image not found'}), 404
+        for p in (rec.original_path, rec.watermarked_path):
+            if p and os.path.exists(p):
+                return send_file(p)
+        if getattr(rec, 'reference_b64', None):
+            raw = base64.b64decode(rec.reference_b64)
+            return send_file(io.BytesIO(raw), mimetype='image/jpeg')
+        return jsonify({'success': False, 'error': 'Registered preview unavailable'}), 404
     finally:
         db.close()
 

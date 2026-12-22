@@ -57,6 +57,7 @@ class RegisteredImage(Base):
     height = Column(Integer, nullable=False)
     mime_type = Column(String(64), nullable=False)
     metadata_json = Column(Text, nullable=True)
+    reference_b64 = Column(Text, nullable=True)
     registered_at = Column(DateTime, default=get_utc_now, nullable=False)
 
     # Relationships
@@ -85,6 +86,7 @@ class RegisteredImage(Base):
             'height': self.height,
             'mime_type': self.mime_type,
             'metadata': metadata,
+            'has_reference_preview': bool(self.reference_b64),
             'registered_at': self.registered_at.strftime('%Y-%m-%d %H:%M:%S') if self.registered_at else ''
         }
 
@@ -184,6 +186,7 @@ def _ensure_hash_columns():
             'watermarked_sha256': 'VARCHAR(64)',
             'phash': 'VARCHAR(64)',
             'dhash': 'VARCHAR(64)',
+            'reference_b64': 'TEXT',
         },
         'analysis_records': {
             'query_sha256': 'VARCHAR(64)',
