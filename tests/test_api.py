@@ -269,5 +269,90 @@ class TestTruthLensAPI(unittest.TestCase):
         self.assertEqual(prev_resp.mimetype, 'image/jpeg')
         prev_resp.close()
 
+    def test_reregistration_backfills_and_beats_wiped_duplicate(self):
+        import os
+        from database import get_db, RegisteredImage, AnalysisRecord
+
+        # Build a distinct multi-frequency textured scene (won't collide with other gradient tests)
+        yy, xx = np.mgrid[0:256, 0:256]
+        r_ch = ((np.sin(xx * 0.09) + np.cos(yy * 0.07)) * 55 + 128).clip(0, 255).astype(np.uint8)
+        g_ch = ((np.cos(xx * 0.05 - yy * 0.08)) * 55 + 128).clip(0, 255).astype(np.uint8)
+        b_ch = (((xx // 32 + yy // 32) % 2) * 120 + 60).clip(0, 255).astype(np.uint8)
+        scene = np.stack([r_ch, g_ch, b_ch], axis=-1).astype(np.uint8)
+        src_buf = io.BytesIO()
+        Image.fromarray(scene).save(src_buf, format='PNG')
+        src_bytes = src_buf.getvalue()
+
+        created_reg_ids = []
+        created_an_ids = []
+        try:
+            # 1. Simulate a pre-fix registration whose disk file was wiped and reference_b64 is NULL
+            first_resp = self.app.post('/api/register', data={
+                'image': (io.BytesIO(src_bytes), 'legacy_master.png')
+            }, content_type='multipart/form-data')
+            self.assertEqual(first_resp.status_code, 200)
+            first_data = json.loads(first_resp.data)
+            first_id = first_data['image_id']
+            created_reg_ids.append(first_id)
+
+            for key in ('original_path', 'watermarked_path'):
+                p = first_data['record'].get(key)
+                if p and os.path.exists(p):
+                    os.remove(p)
+
+            db = get_db()
+            try:
+                old_rec = db.query(RegisteredImage).filter(RegisteredImage.image_id == first_id).first()
+                old_rec.reference_b64 = None
+                db.commit()
+            finally:
+                db.close()
+
+            # 2. Re-register the same master image and remove its disk files too (ephemeral storage)
+            second_resp = self.app.post('/api/register', data={
+                'image': (io.BytesIO(src_bytes), 'rereg_master.png')
+            }, content_type='multipart/form-data')
+            self.assertEqual(second_resp.status_code, 200)
+            second_data = json.loads(second_resp.data)
+            second_id = second_data['image_id']
+            created_reg_ids.append(second_id)
+            for key in ('original_path', 'watermarked_path'):
+                p = second_data['record'].get(key)
+                if p and os.path.exists(p):
+                    os.remove(p)
+
+            # 3. Verify an edited copy (matched by pHash) picks the active copy and builds comparison
+            edited = scene.copy()
+            edited[180:215, 180:215] = [240, 30, 30]
+            ebuf = io.BytesIO()
+            Image.fromarray(edited).save(ebuf, format='PNG')
+            ebuf.seek(0)
+
+            ver_resp = self.app.post('/api/verify', data={
+                'image': (ebuf, 'edited_no_id_in_name.png')
+            }, content_type='multipart/form-data')
+            self.assertEqual(ver_resp.status_code, 200)
+            ver_data = json.loads(ver_resp.data)
+            if ver_data.get('analysis_id'):
+                created_an_ids.append(ver_data['analysis_id'])
+            self.assertTrue(ver_data['is_registered'])
+            self.assertEqual(ver_data['registered_image_id'], second_id)
+            self.assertIsNotNone(ver_data['findings'].get('comparison'))
+
+            # Old ID preview should also be healed via backfill/sibling fallback
+            legacy_prev = self.app.get(f'/api/registered-preview/{first_id}')
+            self.assertEqual(legacy_prev.status_code, 200)
+            legacy_prev.close()
+        finally:
+            db = get_db()
+            try:
+                if created_an_ids:
+                    db.query(AnalysisRecord).filter(AnalysisRecord.analysis_id.in_(created_an_ids)).delete(synchronize_session=False)
+                if created_reg_ids:
+                    db.query(RegisteredImage).filter(RegisteredImage.image_id.in_(created_reg_ids)).delete(synchronize_session=False)
+                db.commit()
+            finally:
+                db.close()
+
 if __name__ == '__main__':
     unittest.main()

@@ -70,6 +70,37 @@ def _encode_reference_b64(pil_img, max_dim=1200):
         return None
 
 
+def _resolve_reference_source(db, registered_record):
+    """Finds an on-disk path or base64 reference image for a record or matching duplicate."""
+    if not registered_record:
+        return None, None
+
+    candidates = [registered_record]
+    if registered_record.sha256_hash:
+        candidates.extend(
+            db.query(RegisteredImage).filter(
+                RegisteredImage.sha256_hash == registered_record.sha256_hash,
+                RegisteredImage.id != registered_record.id
+            ).order_by(RegisteredImage.id.desc()).all()
+        )
+    if registered_record.phash and registered_record.dhash:
+        candidates.extend(
+            db.query(RegisteredImage).filter(
+                RegisteredImage.phash == registered_record.phash,
+                RegisteredImage.dhash == registered_record.dhash,
+                RegisteredImage.id != registered_record.id
+            ).order_by(RegisteredImage.id.desc()).all()
+        )
+
+    for rec in candidates:
+        for path in (rec.original_path, rec.watermarked_path):
+            if path and os.path.exists(path):
+                return path, None
+        if getattr(rec, 'reference_b64', None):
+            return None, rec.reference_b64
+    return None, None
+
+
 def make_json_safe(data):
     """
     Recursively converts numpy data types (numpy.bool_, numpy.floating, numpy.integer, ndarray)
@@ -310,6 +341,7 @@ def register_image():
         wm_sha256 = HashingService.calculate_sha256(wm_path)
 
         # 4. Save record to database with SHA-256 and perceptual hashes
+        ref_b64 = _encode_reference_b64(pil_upright)
         new_record = RegisteredImage(
             image_id=image_id,
             filename=clean_name,
@@ -325,9 +357,18 @@ def register_image():
             height=height,
             mime_type=mime_type,
             metadata_json=json.dumps(make_json_safe(metadata), default=json_default_serializer),
-            reference_b64=_encode_reference_b64(pil_upright)
+            reference_b64=ref_b64
         )
         db.add(new_record)
+        if ref_b64:
+            # Backfill earlier registrations of the same master image missing reference_b64
+            prior_dupes = db.query(RegisteredImage).filter(
+                (RegisteredImage.sha256_hash == orig_sha256) |
+                ((RegisteredImage.phash == p_hashes['phash']) & (RegisteredImage.dhash == p_hashes['dhash']))
+            ).all()
+            for dup in prior_dupes:
+                if not getattr(dup, 'reference_b64', None):
+                    dup.reference_b64 = ref_b64
         db.commit()
         db.refresh(new_record)
 
@@ -452,17 +493,13 @@ def verify_image():
         diff_heatmap_rel = None
         if registered_record:
             orig_pil = None
-            source_path = None
-            if registered_record.original_path and os.path.exists(registered_record.original_path):
-                source_path = registered_record.original_path
-            elif registered_record.watermarked_path and os.path.exists(registered_record.watermarked_path):
-                source_path = registered_record.watermarked_path
+            source_path, ref_b64 = _resolve_reference_source(db, registered_record)
 
             if source_path:
                 orig_pil = Image.open(source_path)
-            elif getattr(registered_record, 'reference_b64', None):
+            elif ref_b64:
                 try:
-                    orig_pil = Image.open(io.BytesIO(base64.b64decode(registered_record.reference_b64)))
+                    orig_pil = Image.open(io.BytesIO(base64.b64decode(ref_b64)))
                 except Exception:
                     orig_pil = None
 
@@ -817,11 +854,11 @@ def registered_preview_image(image_id):
         rec = db.query(RegisteredImage).filter(RegisteredImage.image_id == image_id).first()
         if not rec:
             return jsonify({'success': False, 'error': 'Registered image not found'}), 404
-        for p in (rec.original_path, rec.watermarked_path):
-            if p and os.path.exists(p):
-                return send_file(p)
-        if getattr(rec, 'reference_b64', None):
-            raw = base64.b64decode(rec.reference_b64)
+        source_path, ref_b64 = _resolve_reference_source(db, rec)
+        if source_path:
+            return send_file(source_path)
+        if ref_b64:
+            raw = base64.b64decode(ref_b64)
             return send_file(io.BytesIO(raw), mimetype='image/jpeg')
         return jsonify({'success': False, 'error': 'Registered preview unavailable'}), 404
     finally:

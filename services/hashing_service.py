@@ -1,3 +1,4 @@
+import os
 import hashlib
 from PIL import Image
 import imagehash
@@ -64,6 +65,28 @@ class HashingService:
         }
 
     @staticmethod
+    def _has_available_reference(item):
+        """Returns True if the record has a DB preview or an existing original/watermarked file on disk."""
+        if not item:
+            return False
+        if getattr(item, 'reference_b64', None):
+            return True
+        return any(
+            p and os.path.exists(p)
+            for p in (getattr(item, 'original_path', None), getattr(item, 'watermarked_path', None))
+        )
+
+    @staticmethod
+    def _pick_preferred_record(records):
+        """Prefers the newest record that still has reference image pixels available."""
+        if not records:
+            return None
+        for rec in records:
+            if HashingService._has_available_reference(rec):
+                return rec
+        return records[0]
+
+    @staticmethod
     def compute_phash_similarity(hex_hash1, hex_hash2):
         """
         Calculates similarity percentage between two 64-bit perceptual hashes.
@@ -113,9 +136,10 @@ class HashingService:
                     }
 
             # Tier 2: Check exact cryptographic hash match (Original or Secured Watermarked)
-            exact_orig = db.query(RegisteredImage).filter(
+            exact_orig_rows = db.query(RegisteredImage).filter(
                 RegisteredImage.sha256_hash == query_sha256
-            ).first()
+            ).order_by(RegisteredImage.id.desc()).all()
+            exact_orig = HashingService._pick_preferred_record(exact_orig_rows)
 
             if exact_orig:
                 return {
@@ -127,9 +151,10 @@ class HashingService:
                     'hamming_dist': 0
                 }
 
-            exact_wm = db.query(RegisteredImage).filter(
+            exact_wm_rows = db.query(RegisteredImage).filter(
                 RegisteredImage.watermarked_sha256 == query_sha256
-            ).first()
+            ).order_by(RegisteredImage.id.desc()).all()
+            exact_wm = HashingService._pick_preferred_record(exact_wm_rows)
 
             if exact_wm:
                 return {
@@ -185,9 +210,10 @@ class HashingService:
                         }
 
             # Tier 5: Combined Perceptual & Difference Hash consensus across registered records
-            registered_list = db.query(RegisteredImage).all()
+            registered_list = db.query(RegisteredImage).order_by(RegisteredImage.id.desc()).all()
             best_match = None
             best_sim = 0.0
+            best_rank = (-1.0, False, -1)
             best_dist = 64
             nearest_sim = 0.0
             nearest_dist = 64
@@ -210,7 +236,11 @@ class HashingService:
                     nearest_sim = comb_sim
                     nearest_dist = pdist
 
-                if is_match and comb_sim > best_sim:
+                # On identical perceptual similarity scores (e.g. re-registered assets after
+                # ephemeral disk wipes), prefer records with available reference pixels and newer IDs.
+                cand_rank = (comb_sim, HashingService._has_available_reference(item), item.id or 0)
+                if is_match and cand_rank > best_rank:
+                    best_rank = cand_rank
                     best_sim = comb_sim
                     best_dist = pdist
                     best_match = item
