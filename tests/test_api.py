@@ -354,5 +354,64 @@ class TestTruthLensAPI(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_feature_match_rescues_shifted_scaled_edit(self):
+        import cv2
+        from database import get_db, RegisteredImage, AnalysisRecord
+
+        # Textured rich-feature scene where shifting/replacing right half drops pHash+dHash below 70%
+        rng = np.random.default_rng(123)
+        scene = np.zeros((320, 320, 3), dtype=np.uint8)
+        scene[:, :] = [230, 232, 235]
+        # Rich corner-dense subject on the left (kept intact in edited version)
+        patch = rng.integers(30, 220, (160, 130, 3), dtype=np.uint8)
+        for k in range(0, 160, 16):
+            cv2.rectangle(patch, (k % 90, k), ((k % 90) + 30, min(159, k + 14)), (20, 90, 210), -1)
+            cv2.circle(patch, ((k * 7) % 120 + 5, (k * 3) % 150 + 5), 6, (240, 210, 40), -1)
+        scene[70:230, 25:155] = patch
+        # Right half differs completely between original and edited copy to pull dHash/pHash down
+        scene[40:280, 175:305] = 25
+
+        src_buf = io.BytesIO()
+        Image.fromarray(scene).save(src_buf, format='PNG')
+        src_bytes = src_buf.getvalue()
+
+        created_reg_ids, created_an_ids = [], []
+        try:
+            reg_resp = self.app.post('/api/register', data={
+                'image': (io.BytesIO(src_bytes), 'feat_master.png')
+            }, content_type='multipart/form-data')
+            self.assertEqual(reg_resp.status_code, 200)
+            reg_id = json.loads(reg_resp.data)['image_id']
+            created_reg_ids.append(reg_id)
+
+            # Edited version shifts/clones subject and fills the rest with bright pattern (<70% pHash)
+            edited = scene.copy()
+            edited[40:280, 175:305] = [245, 245, 245]
+            edited[70:230, 170:300] = patch
+            ebuf = io.BytesIO()
+            Image.fromarray(edited).save(ebuf, format='PNG')
+            ebuf.seek(0)
+
+            ver_resp = self.app.post('/api/verify', data={
+                'image': (ebuf, 'feat_edited_copy.png')
+            }, content_type='multipart/form-data')
+            self.assertEqual(ver_resp.status_code, 200)
+            ver_data = json.loads(ver_resp.data)
+            if ver_data.get('analysis_id'):
+                created_an_ids.append(ver_data['analysis_id'])
+            self.assertTrue(ver_data['is_registered'])
+            self.assertEqual(ver_data['registered_image_id'], reg_id)
+            self.assertIsNotNone(ver_data['findings'].get('comparison'))
+        finally:
+            db = get_db()
+            try:
+                if created_an_ids:
+                    db.query(AnalysisRecord).filter(AnalysisRecord.analysis_id.in_(created_an_ids)).delete(synchronize_session=False)
+                if created_reg_ids:
+                    db.query(RegisteredImage).filter(RegisteredImage.image_id.in_(created_reg_ids)).delete(synchronize_session=False)
+                db.commit()
+            finally:
+                db.close()
+
 if __name__ == '__main__':
     unittest.main()

@@ -43,6 +43,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   loadRegisteredTargets();
+  // Silently pre-warm cloud server on page open to reduce cold-start failures
+  fetch('/health').catch(() => {});
 
   // Dropzone click
   dropzone.addEventListener('click', (e) => {
@@ -191,23 +193,65 @@ document.addEventListener('DOMContentLoaded', () => {
       formData.append('target_image_id', targetSelect.value);
     }
 
+    async function postVerifyWithRetry(payload) {
+      const maxAttempts = 3;
+      const transientStatuses = new Set([502, 503, 504]);
+      let lastError = null;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const response = await fetch('/api/verify', {
+            method: 'POST',
+            body: payload
+          });
+          const rawText = await response.text();
+          let data = null;
+          try {
+            data = rawText ? JSON.parse(rawText) : null;
+          } catch (_) {
+            data = null;
+          }
+
+          if (transientStatuses.has(response.status) && attempt < maxAttempts) {
+            progressText.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin mr-1"></i> Server waking up or busy (HTTP ${response.status}) &mdash; retrying (${attempt + 1}/${maxAttempts})...`;
+            await fetch('/health').catch(() => {});
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+            continue;
+          }
+
+          return { response, data, rawText };
+        } catch (err) {
+          lastError = err;
+          if (attempt < maxAttempts) {
+            progressText.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin mr-1"></i> Reconnecting to server &mdash; retrying (${attempt + 1}/${maxAttempts})...`;
+            await fetch('/health').catch(() => {});
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+            continue;
+          }
+          throw lastError;
+        }
+      }
+      throw lastError || new Error('Verification request failed.');
+    }
+
     try {
-      const response = await fetch('/api/verify', {
-        method: 'POST',
-        body: formData
-      });
+      const { response, data } = await postVerifyWithRetry(formData);
 
       clearInterval(progressTimer);
-      const data = await response.json();
 
-      if (!response.ok || !data.success) {
+      if (!response.ok || !data || !data.success) {
         if (scanBeam) scanBeam.classList.add('hidden');
         if (gridOverlay) gridOverlay.classList.add('hidden');
         progressBox.classList.add('hidden');
         isProcessing = false;
         dropzone.classList.remove('opacity-60', 'pointer-events-none');
         startBtn.removeAttribute('disabled');
-        alert(data.error || 'Server forensic verification error.');
+        const errMsg = (data && data.error)
+          ? data.error
+          : (response.status === 413
+            ? 'Image file is too large (max 32 MB).'
+            : `Server returned HTTP ${response.status}. Please wait a moment and try again.`);
+        alert(errMsg);
         return;
       }
 
@@ -241,7 +285,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dropzone.classList.remove('opacity-60', 'pointer-events-none');
       startBtn.removeAttribute('disabled');
       console.error('Verification request error:', err);
-      alert('Network error while requesting verification from server.');
+      alert('Connection to the server was interrupted while processing this image (likely server wake-up or timeout). Please try again.');
     }
   });
 
@@ -548,13 +592,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const aiImgEl = document.getElementById('ai-visual-img');
     const aiScoreElem = document.getElementById('ai-score');
     const scoreVal = ai.manipulation_score || 0;
-    const hasAiMetaOnly = Boolean(findings.metadata?.ai_metadata_detected) && scoreVal < 50;
     if (scoreVal >= 50) {
       aiScoreElem.className = 'font-bold text-rose-400 ml-1';
       aiScoreElem.innerHTML = `${scoreVal}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 ml-1">Suspicious</span>`;
-    } else if (hasAiMetaOnly) {
-      aiScoreElem.className = 'font-bold text-slate-300 ml-1';
-      aiScoreElem.innerHTML = `${scoreVal}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 ml-1">No Pixel Anomaly</span>`;
     } else {
       aiScoreElem.className = 'font-bold text-emerald-400 ml-1';
       aiScoreElem.innerHTML = `${scoreVal}/100 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 ml-1">Normal Baseline</span>`;
@@ -625,27 +665,6 @@ document.addEventListener('DOMContentLoaded', () => {
       ? JSON.stringify(rawTags, null, 2)
       : 'No embedded EXIF, XMP, or container metadata tags found in this image.';
 
-    // Show cross-reference banner in AI Spectral tab when whole-frame AI provenance
-    // was proven via XMP/IPTC metadata even though JPEG recompression smoothed spectral pixels
-    const aiProvBanner = document.getElementById('ai-provenance-banner');
-    const aiProvTitle = document.getElementById('ai-provenance-title');
-    const aiProvDesc = document.getElementById('ai-provenance-desc');
-    const aiJumpExifBtn = document.getElementById('ai-jump-exif-btn');
-    if (aiProvBanner && aiProvTitle && aiProvDesc) {
-      if (meta.ai_metadata_detected && scoreVal < 50) {
-        aiProvBanner.classList.remove('hidden');
-        aiProvTitle.innerText = `Pixel Spectrum Score is ${scoreVal}/100 — Full-Frame AI Provenance Flagged in EXIF Metadata`;
-        aiProvDesc.innerText =
-          `This tab checks pixel-level FFT and VAE patch anomalies only (which JPEG recompression smoothed across the frame). ` +
-          `Separately, the EXIF/XMP metadata module confirmed generative AI creation (${meta.software_name || 'Generative AI'}).`;
-        if (aiJumpExifBtn) {
-          aiJumpExifBtn.onclick = () => activateForensicTab('tab-exif');
-        }
-      } else {
-        aiProvBanner.classList.add('hidden');
-      }
-    }
-
     // Clean up any tab alert dots and auto-focus the highest-signal tab
     document.querySelectorAll('.forensic-tab-btn .tab-alert-dot').forEach(dot => dot.remove());
 
@@ -653,7 +672,6 @@ document.addEventListener('DOMContentLoaded', () => {
       : ela.is_suspicious ? 'tab-ela'
       : noise.is_suspicious ? 'tab-noise'
       : cm.copymove_detected ? 'tab-copymove'
-      : (meta.ai_metadata_detected || meta.editing_software_detected) ? 'tab-exif'
       : 'tab-ela';
     activateForensicTab(preferredTab);
   }

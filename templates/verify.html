@@ -444,18 +444,6 @@
               <span class="text-rose-400"><i class="fa-solid fa-circle text-[8px] mr-1"></i>&ge;50: AI Anomaly</span>
             </span>
           </div>
-          <div id="ai-provenance-banner" class="hidden p-3 rounded-xl bg-amber-950/40 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div class="space-y-0.5">
-              <div class="font-semibold text-amber-300 flex items-center space-x-1.5">
-                <i class="fa-solid fa-circle-info text-amber-400"></i>
-                <span id="ai-provenance-title">Pixel Spectrum Uniform — AI Detected Separately in Metadata</span>
-              </div>
-              <p id="ai-provenance-desc" class="text-[11px] text-slate-300 leading-relaxed"></p>
-            </div>
-            <button type="button" id="ai-jump-exif-btn" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-semibold text-[11px] transition">
-              View EXIF / XMP Proof &rarr;
-            </button>
-          </div>
           <div class="flex items-center justify-center max-h-[460px]">
             <img id="ai-visual-img" src="" alt="AI Anomaly Map" class="max-h-[460px] object-contain rounded-lg border border-slate-800">
           </div>
@@ -515,5 +503,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/image_handoff.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/verify.js') }}?v=2.9.3"></script>
+<script src="{{ url_for('static', filename='js/verify.js') }}?v=2.9.5"></script>
 {% endblock %}

@@ -300,5 +300,27 @@ class TestForensics(unittest.TestCase):
         self.assertTrue(res['copymove_detected'], f"Copy-move should detect 0.62x scaled clone via SIFT, got {res}")
         self.assertGreaterEqual(res['match_count'], 12)
 
+    def test_ela_ignores_high_contrast_printed_cover_on_uniform_jpeg(self):
+        # Camera-textured scene with both natural regions and a dense printed graphic compressed uniformly as one JPEG
+        rng = np.random.default_rng(77)
+        h, w = 576, 1024
+        gx = np.linspace(195, 235, w, dtype=np.float32)
+        bg = np.stack([np.tile(gx, (h, 1)), np.tile(gx - 10, (h, 1)), np.tile(gx - 22, (h, 1))], axis=-1)
+        scene = np.clip(bg + rng.normal(0, 6.0, (h, w, 3)), 0, 255).astype(np.uint8)
+        # Add natural textured object on left + glossy printed book graphic on center-right before uniform JPEG save
+        for k in range(18):
+            cv2.circle(scene, (180 + (k * 29) % 210, 220 + (k * 37) % 260), 18, (180, 145, 110), 2)
+        scene[360:530, 470:645] = (30, 115, 200)
+        cv2.rectangle(scene, (485, 375), (630, 420), (205, 65, 45), -1)
+        cv2.putText(scene, "INSTITUTE BOOK", (490, 405), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
+        cv2.putText(scene, "RECORD", (510, 495), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (15, 15, 25), 2)
+
+        buf = io.BytesIO()
+        Image.fromarray(scene).save(buf, format='JPEG', quality=88)
+        buf.seek(0)
+        res = ForensicService.error_level_analysis(Image.open(buf), os.path.join(self.cache_dir, 'test_ela_book.jpg'), orig_format='JPEG')
+        self.assertFalse(res['is_suspicious'])
+        self.assertEqual(res['marked_regions_count'], 0)
+
 if __name__ == '__main__':
     unittest.main()

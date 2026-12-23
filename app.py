@@ -75,29 +75,46 @@ def _resolve_reference_source(db, registered_record):
     if not registered_record:
         return None, None
 
-    candidates = [registered_record]
+    for p in (registered_record.original_path, registered_record.watermarked_path):
+        if p and os.path.exists(p):
+            return p, None
+
+    rows = db.query(
+        RegisteredImage.original_path,
+        RegisteredImage.watermarked_path,
+        RegisteredImage.reference_b64,
+    ).filter(RegisteredImage.id == registered_record.id).all()
+
     if registered_record.sha256_hash:
-        candidates.extend(
-            db.query(RegisteredImage).filter(
+        rows.extend(
+            db.query(
+                RegisteredImage.original_path,
+                RegisteredImage.watermarked_path,
+                RegisteredImage.reference_b64,
+            ).filter(
                 RegisteredImage.sha256_hash == registered_record.sha256_hash,
                 RegisteredImage.id != registered_record.id
             ).order_by(RegisteredImage.id.desc()).all()
         )
     if registered_record.phash and registered_record.dhash:
-        candidates.extend(
-            db.query(RegisteredImage).filter(
+        rows.extend(
+            db.query(
+                RegisteredImage.original_path,
+                RegisteredImage.watermarked_path,
+                RegisteredImage.reference_b64,
+            ).filter(
                 RegisteredImage.phash == registered_record.phash,
                 RegisteredImage.dhash == registered_record.dhash,
                 RegisteredImage.id != registered_record.id
             ).order_by(RegisteredImage.id.desc()).all()
         )
 
-    for rec in candidates:
-        for path in (rec.original_path, rec.watermarked_path):
+    for orig_p, wm_p, ref_b64 in rows:
+        for path in (orig_p, wm_p):
             if path and os.path.exists(path):
                 return path, None
-        if getattr(rec, 'reference_b64', None):
-            return None, rec.reference_b64
+        if ref_b64:
+            return None, ref_b64
     return None, None
 
 
@@ -263,14 +280,18 @@ def list_registered_images():
     """Lists registered images for quick dropdown selection or comparison targeting."""
     db = get_db()
     try:
-        records = db.query(RegisteredImage).order_by(RegisteredImage.registered_at.desc()).all()
+        rows = db.query(
+            RegisteredImage.image_id,
+            RegisteredImage.filename,
+            RegisteredImage.registered_at
+        ).order_by(RegisteredImage.registered_at.desc()).all()
         return jsonify({
             'success': True,
             'images': [{
-                'image_id': r.image_id,
-                'filename': r.filename,
-                'registered_at': r.registered_at.strftime('%Y-%m-%d %H:%M') if r.registered_at else ''
-            } for r in records]
+                'image_id': image_id,
+                'filename': filename,
+                'registered_at': registered_at.strftime('%Y-%m-%d %H:%M') if registered_at else ''
+            } for image_id, filename, registered_at in rows]
         })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -440,7 +461,8 @@ def verify_image():
             query_filename=clean_name,
             target_image_id=target_image_id,
             similarity_threshold=70.0,
-            pil_image=raw_pil_image
+            pil_image=raw_pil_image,
+            upright_pil=upright_pil
         )
         registered_record = match_info.get('registered_image')
         match_type = match_info.get('match_type', 'UNREGISTERED')
@@ -456,7 +478,7 @@ def verify_image():
         if (
             registered_record
             and not wm_res['watermark_detected']
-            and match_type in ['PHASH_SIMILAR', 'FILENAME_MATCH']
+            and match_type in ['PHASH_SIMILAR', 'FILENAME_MATCH', 'FEATURE_MATCH']
         ):
             wm_scan = WatermarkingService.extract_and_verify(upright_pil, None)
             if wm_scan['watermark_detected'] and wm_scan.get('bit_accuracy', 0.0) >= 75.0 and wm_scan.get('matched_image_id'):
@@ -505,7 +527,10 @@ def verify_image():
 
             if orig_pil is not None:
                 diff_path = os.path.join(Config.FORENSIC_CACHE_FOLDER, f"diff_{analysis_id}.jpg")
-                comparison_res = ComparisonService.compare_images(orig_pil, upright_pil, diff_path)
+                try:
+                    comparison_res = ComparisonService.compare_images(orig_pil, upright_pil, diff_path)
+                finally:
+                    orig_pil.close()
                 diff_heatmap_rel = f"/static/uploads/forensic_cache/diff_{analysis_id}.jpg"
 
                 # Avoid false positive matching when image has almost no similarity and not explicit target or exact hash

@@ -120,17 +120,17 @@ class ForensicService:
     # 1. Error Level Analysis (ELA)
     # =========================================================================
     @staticmethod
-    def _ela_gradient_binned_stats(block_means, block_grads, base_floor=1.0, ratio_offset=5.0):
+    def _ela_gradient_binned_stats(block_means, block_grads, base_floor=1.0, ratio_offset=5.0, nbins=6):
         """Compares each block's ELA error against blocks with matching local edge gradient."""
         ratios = np.ones_like(block_means)
         residuals = np.zeros_like(block_means)
         if len(block_means) == 0:
             return ratios, residuals
-        edges = np.quantile(block_grads, [0.0, 0.33, 0.67, 1.0])
-        for i in range(3):
-            mask = (block_grads >= edges[i]) & (block_grads < edges[i + 1] if i < 2 else block_grads <= edges[i + 1])
+        edges = np.quantile(block_grads, np.linspace(0.0, 1.0, nbins + 1))
+        for i in range(nbins):
+            mask = (block_grads >= edges[i]) & (block_grads < edges[i + 1] if i < nbins - 1 else block_grads <= edges[i + 1])
             if np.sum(mask) > 0:
-                ref = float(np.percentile(block_means[mask], 40))
+                ref = float(np.percentile(block_means[mask], 45))
                 residuals[mask] = block_means[mask] - ref
                 ratios[mask] = (block_means[mask] + base_floor) / (ref + ratio_offset)
         return ratios, residuals

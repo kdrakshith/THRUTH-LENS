@@ -84,21 +84,21 @@ class WatermarkingService:
                     )
                 }
 
-            # Case 2: No expected image yet; scan database for registered watermark match
-            all_records = db.query(RegisteredImage).all()
-            best_match_record = None
+            # Case 2: No expected image yet; scan only image IDs to avoid pulling large blobs
+            all_records = db.query(RegisteredImage.image_id).all()
+            best_image_id = None
             best_accuracy = 0.0
 
-            for rec in all_records:
-                expected_p = WatermarkingService.generate_payload_from_id(rec.image_id)
+            for (candidate_id,) in all_records:
+                expected_p = WatermarkingService.generate_payload_from_id(candidate_id)
                 matching_bits = sum(1 for e, a in zip(expected_p, extracted_bits) if e == a)
                 acc = (matching_bits / 64.0) * 100.0
                 if acc > best_accuracy:
                     best_accuracy = acc
-                    best_match_record = rec
+                    best_image_id = candidate_id
 
             # Statistically robust blind-scan threshold (48/64 = 75.0% bits has p < 3.3e-5 per record)
-            if best_match_record and best_accuracy >= 75.0:
+            if best_image_id and best_accuracy >= 75.0:
                 ber = 1.0 - (best_accuracy / 100.0)
                 is_intact = best_accuracy >= 80.0
                 return {
@@ -108,11 +108,11 @@ class WatermarkingService:
                     'bit_accuracy': round(best_accuracy, 2),
                     'ber': round(ber, 4),
                     'extracted_payload': extracted_bits,
-                    'matched_image_id': best_match_record.image_id,
+                    'matched_image_id': best_image_id,
                     'explanation': (
-                        f"Recovered intact watermark matching registered image {best_match_record.image_id} with {best_accuracy:.1f}% accuracy."
+                        f"Recovered intact watermark matching registered image {best_image_id} with {best_accuracy:.1f}% accuracy."
                         if is_intact else
-                        f"Recovered degraded watermark signal for registered image {best_match_record.image_id} with {best_accuracy:.1f}% accuracy (tampering indicated)."
+                        f"Recovered degraded watermark signal for registered image {best_image_id} with {best_accuracy:.1f}% accuracy (tampering indicated)."
                     )
                 }
 
@@ -120,7 +120,7 @@ class WatermarkingService:
             return {
                 'watermark_detected': False,
                 'confidence': round(raw_conf * 0.4, 2),  # baseline signal noise
-                'bit_accuracy': round(best_accuracy, 2) if best_match_record else 0.0,
+                'bit_accuracy': round(best_accuracy, 2) if best_image_id else 0.0,
                 'ber': 0.5,
                 'extracted_payload': extracted_bits,
                 'matched_image_id': None,

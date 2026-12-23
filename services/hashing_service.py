@@ -1,5 +1,9 @@
 import os
+import io
+import base64
 import hashlib
+import cv2
+import numpy as np
 from PIL import Image
 import imagehash
 from database import RegisteredImage, get_db
@@ -69,7 +73,7 @@ class HashingService:
         """Returns True if the record has a DB preview or an existing original/watermarked file on disk."""
         if not item:
             return False
-        if getattr(item, 'reference_b64', None):
+        if getattr(item, 'has_ref_b64', False) or getattr(item, 'reference_b64', None):
             return True
         return any(
             p and os.path.exists(p)
@@ -87,6 +91,47 @@ class HashingService:
         return records[0]
 
     @staticmethod
+    def _fetch_full_record(db, record_or_id):
+        """Loads the single winning RegisteredImage row after lightweight column scanning."""
+        rec_id = getattr(record_or_id, 'id', record_or_id)
+        if not rec_id:
+            return None
+        return db.query(RegisteredImage).filter(RegisteredImage.id == rec_id).first()
+
+    @staticmethod
+    def _orb_features_for_pil(pil_img, max_dim=640):
+        """Extracts ORB keypoints and descriptors on an aspect-preserved grayscale copy."""
+        w, h = pil_img.size
+        sc = min(1.0, float(max_dim) / max(w, h))
+        work = pil_img.resize((max(16, int(round(w * sc))), max(16, int(round(h * sc)))), Image.Resampling.LANCZOS) if sc < 1.0 else pil_img
+        gray = cv2.cvtColor(np.array(work.convert('RGB')), cv2.COLOR_RGB2GRAY)
+        orb = cv2.ORB_create(nfeatures=1000, fastThreshold=10)
+        return orb.detectAndCompute(gray, None)
+
+    @staticmethod
+    def _orb_ransac_inliers(q_kp, q_des, cand_pil):
+        """Counts geometrically consistent ORB+RANSAC keypoint matches between query and candidate."""
+        if q_des is None or len(q_des) < 12:
+            return 0
+        c_kp, c_des = HashingService._orb_features_for_pil(cand_pil)
+        if c_des is None or len(c_des) < 12:
+            return 0
+        bf = cv2.BFMatcher(cv2.NORM_HAMMING)
+        raw = bf.knnMatch(q_des, c_des, k=2)
+        good = [m[0] for m in raw if len(m) >= 2 and m[0].distance < 0.75 * m[1].distance and m[0].distance <= 40]
+        if len(good) < 8:
+            return 0
+        pts_q = np.float32([q_kp[m.queryIdx].pt for m in good])
+        pts_c = np.float32([c_kp[m.trainIdx].pt for m in good])
+        M, inl = cv2.estimateAffinePartial2D(pts_q, pts_c, method=cv2.RANSAC, ransacReprojThreshold=6.0)
+        if M is None or inl is None:
+            return 0
+        scale = float(np.hypot(M[0, 0], M[1, 0]))
+        if scale < 0.45 or scale > 2.25:
+            return 0
+        return int(np.sum(inl))
+
+    @staticmethod
     def compute_phash_similarity(hex_hash1, hex_hash2):
         """
         Calculates similarity percentage between two 64-bit perceptual hashes.
@@ -102,7 +147,7 @@ class HashingService:
             return 0.0, 64
 
     @staticmethod
-    def find_matches_in_db(query_sha256, query_phash, query_dhash=None, query_filename=None, target_image_id=None, similarity_threshold=70.0, pil_image=None):
+    def find_matches_in_db(query_sha256, query_phash, query_dhash=None, query_filename=None, target_image_id=None, similarity_threshold=70.0, pil_image=None, upright_pil=None):
         """
         Searches database using multi-tier forensic correlation:
         1. Explicit Target Selection (if target_image_id is specified)
@@ -136,12 +181,18 @@ class HashingService:
                     }
 
             # Tier 2: Check exact cryptographic hash match (Original or Secured Watermarked)
-            exact_orig_rows = db.query(RegisteredImage).filter(
+            exact_orig_rows = db.query(
+                RegisteredImage.id,
+                RegisteredImage.original_path,
+                RegisteredImage.watermarked_path,
+                RegisteredImage.reference_b64.isnot(None).label('has_ref_b64'),
+            ).filter(
                 RegisteredImage.sha256_hash == query_sha256
             ).order_by(RegisteredImage.id.desc()).all()
-            exact_orig = HashingService._pick_preferred_record(exact_orig_rows)
+            exact_orig_hit = HashingService._pick_preferred_record(exact_orig_rows)
 
-            if exact_orig:
+            if exact_orig_hit:
+                exact_orig = HashingService._fetch_full_record(db, exact_orig_hit)
                 return {
                     'match_type': 'EXACT_HASH',
                     'match_variety': 'ORIGINAL',
@@ -151,12 +202,18 @@ class HashingService:
                     'hamming_dist': 0
                 }
 
-            exact_wm_rows = db.query(RegisteredImage).filter(
+            exact_wm_rows = db.query(
+                RegisteredImage.id,
+                RegisteredImage.original_path,
+                RegisteredImage.watermarked_path,
+                RegisteredImage.reference_b64.isnot(None).label('has_ref_b64'),
+            ).filter(
                 RegisteredImage.watermarked_sha256 == query_sha256
             ).order_by(RegisteredImage.id.desc()).all()
-            exact_wm = HashingService._pick_preferred_record(exact_wm_rows)
+            exact_wm_hit = HashingService._pick_preferred_record(exact_wm_rows)
 
-            if exact_wm:
+            if exact_wm_hit:
+                exact_wm = HashingService._fetch_full_record(db, exact_wm_hit)
                 return {
                     'match_type': 'EXACT_HASH',
                     'match_variety': 'WATERMARKED',
@@ -209,8 +266,17 @@ class HashingService:
                             'hamming_dist': 0 if sha_match else dist
                         }
 
-            # Tier 5: Combined Perceptual & Difference Hash consensus across registered records
-            registered_list = db.query(RegisteredImage).order_by(RegisteredImage.id.desc()).all()
+            # Tier 5: Combined Perceptual & Difference Hash consensus across lightweight columns
+            # (Avoids loading large reference_b64/metadata_json blobs across all rows on Render 512MB RAM)
+            registered_list = db.query(
+                RegisteredImage.id,
+                RegisteredImage.filename,
+                RegisteredImage.original_path,
+                RegisteredImage.watermarked_path,
+                RegisteredImage.phash,
+                RegisteredImage.dhash,
+                RegisteredImage.reference_b64.isnot(None).label('has_ref_b64'),
+            ).order_by(RegisteredImage.id.desc()).all()
             best_match = None
             best_sim = 0.0
             best_rank = (-1.0, False, -1)
@@ -218,6 +284,8 @@ class HashingService:
             nearest_sim = 0.0
             nearest_dist = 64
 
+            near_candidates = []
+            seen_hash_buckets = set()
             for item in registered_list:
                 psim, pdist = HashingService.compute_phash_similarity(query_phash, item.phash)
                 
@@ -238,21 +306,71 @@ class HashingService:
 
                 # On identical perceptual similarity scores (e.g. re-registered assets after
                 # ephemeral disk wipes), prefer records with available reference pixels and newer IDs.
-                cand_rank = (comb_sim, HashingService._has_available_reference(item), item.id or 0)
+                has_ref = HashingService._has_available_reference(item)
+                cand_rank = (comb_sim, has_ref, item.id or 0)
                 if is_match and cand_rank > best_rank:
                     best_rank = cand_rank
                     best_sim = comb_sim
                     best_dist = pdist
                     best_match = item
+                elif not best_match and upright_pil is not None and has_ref and (comb_sim >= 55.0 or psim >= 64.0):
+                    bucket = (item.phash, item.dhash)
+                    if bucket not in seen_hash_buckets:
+                        seen_hash_buckets.add(bucket)
+                        near_candidates.append((comb_sim, pdist, item))
 
             if best_match:
                 return {
                     'match_type': 'PHASH_SIMILAR',
-                    'registered_image': best_match,
+                    'registered_image': HashingService._fetch_full_record(db, best_match),
                     'sha256_match': False,
                     'phash_similarity': best_sim,
                     'hamming_dist': best_dist
                 }
+
+            # Tier 5B: ORB + RANSAC feature rescue for shifted/cloned/re-composed edits
+            # where global layout changed enough to drop pHash/dHash below 70% while scene features remain
+            if upright_pil is not None and near_candidates:
+                near_candidates.sort(key=lambda x: (x[0], x[2].id or 0), reverse=True)
+                q_kp, q_des = HashingService._orb_features_for_pil(upright_pil)
+                best_feat = None
+                best_inliers = 0
+                for comb_sim, pdist, item in near_candidates[:15]:
+                    cand_pil = None
+                    for p in (item.original_path, item.watermarked_path):
+                        if p and os.path.exists(p):
+                            try:
+                                cand_pil = Image.open(p)
+                                break
+                            except Exception:
+                                cand_pil = None
+                    if cand_pil is None and getattr(item, 'has_ref_b64', False):
+                        ref_b64 = db.query(RegisteredImage.reference_b64).filter(
+                            RegisteredImage.id == item.id
+                        ).scalar()
+                        if ref_b64:
+                            try:
+                                cand_pil = Image.open(io.BytesIO(base64.b64decode(ref_b64)))
+                            except Exception:
+                                cand_pil = None
+                    if cand_pil is not None:
+                        try:
+                            from PIL import ImageOps
+                            inliers = HashingService._orb_ransac_inliers(q_kp, q_des, ImageOps.exif_transpose(cand_pil))
+                        finally:
+                            cand_pil.close()
+                        if inliers >= 15 and inliers > best_inliers:
+                            best_inliers = inliers
+                            best_feat = (comb_sim, pdist, item)
+                if best_feat:
+                    comb_sim, pdist, item = best_feat
+                    return {
+                        'match_type': 'FEATURE_MATCH',
+                        'registered_image': HashingService._fetch_full_record(db, item),
+                        'sha256_match': False,
+                        'phash_similarity': comb_sim,
+                        'hamming_dist': pdist
+                    }
 
             # Tier 6: Filename match against registered original filename
             if query_filename:
@@ -266,7 +384,7 @@ class HashingService:
                             if sim >= 82.0:
                                 return {
                                     'match_type': 'FILENAME_MATCH',
-                                    'registered_image': item,
+                                    'registered_image': HashingService._fetch_full_record(db, item),
                                     'sha256_match': False,
                                     'phash_similarity': sim,
                                     'hamming_dist': dist
